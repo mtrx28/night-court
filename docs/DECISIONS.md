@@ -30,3 +30,16 @@ Command (run from `workspace/target`):
   `permissions{mode,auto_approved,denied}`, `usage{turn,session}` (each has `estimated_usd_micros`, token counts),
   `provider`, `configured_model`, `effective_model`, `model_steps`, `sandbox_degraded`, `approval_bypass`.
 - Cost = `usage.session.estimated_usd_micros / 1e6`; session id = `session_id`.
+
+## Fork PR gate (verified 2026-12-21)
+Fork gate works via a GitHub Action on mtrx28/h3 (`.github/workflows/night-court-sonar.yml`, commit b5a7ae4), project `mtrx28_h3`, Automatic Analysis OFF.
+- Upstream workflows disabled on the fork: autofix, ci, publish.
+- Workflow: Node 22, pnpm 12.30.1, `vitest --run --coverage --coverage.reporter=lcov --coverage.reportOnFailure` (continue-on-error), then sonarqube-scan-action@v9.
+- Automatic Analysis never analysed the fork (PENDING for 10 min on PR #1, no checks).
+- Timings: main analysis OK after about 94s (run 1m34s). PR #2 (rebased throwaway) passed its check and `check-gate --pr 2` returned OK.
+- Throwaway PRs #1 and #2 closed, branches deleted.
+
+Rules:
+- (a) The Clerk syncs the fork with `git merge upstream/main`, never a reset, so our CI commit survives.
+- (b) Defense fix branches are created from the CURRENT fork main and the fix is applied there, so PRs never conflict.
+- Pushes of rebased branches need a force; prefer new branch names to avoid force-pushes.
