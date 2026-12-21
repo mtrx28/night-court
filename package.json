@@ -16,6 +16,7 @@
     "build": "tsc -p tsconfig.build.json",
     "night": "node src/orchestrator/night.ts",
     "spike": "node spikes/omega-resume.ts",
+    "spike:resume": "node spikes/omega-resume-driver.mjs",
     "check-gate": "node scripts/check-gate.ts"
   },
   "dependencies": {
