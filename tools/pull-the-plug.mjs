@@ -4,6 +4,7 @@
 // round 3 kills the process right after the bailiff effect applied (before it was marked succeeded).
 // Later rounds kill at a random step. State lives in .pullplug/, never in runs/.
 import { spawn } from "node:child_process";
+if (process.argv.includes("--real")) await import("./pull-the-plug-real.mjs");
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { FileOmegaDurableTaskJournalStore } from "@future-agi/omega-core";
