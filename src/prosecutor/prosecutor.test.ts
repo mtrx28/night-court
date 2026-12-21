@@ -8,9 +8,21 @@ import {
   computeChargeId,
   createProsecutor,
   excerpt,
+  fencedBlock,
   parseCharges,
   truncateDiff,
 } from "./prosecutor.ts";
+
+describe("fencedBlock", () => {
+  it("extracts fenced content with or without a json tag", () => {
+    expect(fencedBlock('x ```json\n{"a":1}\n``` y')).toBe('{"a":1}');
+    expect(fencedBlock("```\n{}\n```")).toBe("{}");
+  });
+  it("is undefined without a complete fence", () => {
+    expect(fencedBlock("no fence")).toBeUndefined();
+    expect(fencedBlock("``` open only")).toBeUndefined();
+  });
+});
 
 const PARENT = "p".repeat(40);
 const good = {

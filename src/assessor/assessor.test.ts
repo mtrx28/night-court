@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
 import type { Case, Charge } from "../contracts/types.ts";
-import { assess, assessRules, hasOracle, testPathOk } from "./assessor.ts";
+import { assess, assessRules, hasOracle, stripComments, testPathOk } from "./assessor.ts";
+
+describe("stripComments", () => {
+  it("removes block and line comments but keeps URLs and code", () => {
+    expect(stripComments("a /* x\ny */ b")).toBe("a  b");
+    expect(stripComments("code(); // note\nnext")).toBe("code(); \nnext");
+    expect(stripComments('fetch("http://x") // gone')).toBe('fetch("http://x") ');
+    expect(stripComments("/* a */x/* b */y")).toBe("xy");
+  });
+  it("leaves an unterminated block comment alone and stays fast on pathological input", () => {
+    expect(stripComments("a /* never closed")).toBe("a /* never closed");
+    const t = Date.now();
+    stripComments("/".repeat(50_000) + "x".repeat(50_000));
+    expect(Date.now() - t).toBeLessThan(1000);
+  });
+});
 
 const GOOD_CODE = `
 import { describe, expect, it } from "vitest";

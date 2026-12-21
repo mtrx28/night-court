@@ -73,10 +73,21 @@ export function buildPrompt(i: PromptInput): string {
   ].join("\n");
 }
 
+/** Contents of the first ``` fence (an optional `json` tag is dropped), or undefined. Linear scan. */
+export function fencedBlock(text: string): string | undefined {
+  const open = text.indexOf("```");
+  if (open < 0) return undefined;
+  const close = text.indexOf("```", open + 3);
+  if (close < 0) return undefined;
+  let inner = text.slice(open + 3, close);
+  if (inner.startsWith("json")) inner = inner.slice(4);
+  return inner.trim();
+}
+
 function extractJson(text: string): unknown {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text);
+  const fenced = fencedBlock(text);
   const candidates = [text.trim()];
-  if (fenced?.[1]) candidates.push(fenced[1].trim());
+  if (fenced) candidates.push(fenced);
   const first = text.indexOf("{");
   const last = text.lastIndexOf("}");
   if (first >= 0 && last > first) candidates.push(text.slice(first, last + 1));

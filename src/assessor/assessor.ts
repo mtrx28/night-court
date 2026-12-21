@@ -9,8 +9,30 @@ export type RuleId =
   | "R3-exact-error-message"
   | "R4-no-oracle-or-bad-path";
 
-function stripComments(code: string): string {
-  return code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:\\])\/\/.*$/gm, "$1");
+/** Remove block comments (linear scan, no backtracking). An unterminated block is left alone. */
+function stripBlockComments(code: string): string {
+  let out = "";
+  let pos = 0;
+  for (;;) {
+    const open = code.indexOf("/*", pos);
+    const close = open < 0 ? -1 : code.indexOf("*/", open + 2);
+    if (close < 0) return out + code.slice(pos);
+    out += code.slice(pos, open);
+    pos = close + 2;
+  }
+}
+
+/** Cut a line at its first `//` that is not part of a URL scheme (`://`) or escaped. */
+function stripLineComment(line: string): string {
+  for (let i = line.indexOf("//"); i >= 0; i = line.indexOf("//", i + 1)) {
+    const prev = i > 0 ? line[i - 1] : "";
+    if (prev !== ":" && prev !== "\\") return line.slice(0, i);
+  }
+  return line;
+}
+
+export function stripComments(code: string): string {
+  return stripBlockComments(code).split("\n").map(stripLineComment).join("\n");
 }
 
 const baseNoExt = (p: string): string => path.posix.basename(p).replace(/\.[^.]+$/, "");
