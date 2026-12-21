@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { EvidenceEngine, Platform } from "./interfaces.ts";
 import type {
@@ -20,7 +21,12 @@ export function createStubEngine(): EvidenceEngine {
     getQualityGate: async () => "OK",
     prosecute: async (c, opts) => {
       const base = fixture<Charge>("charge.example.json");
-      return [{ ...base, caseId: c.caseId, model: opts.model }].slice(0, opts.maxCharges);
+      // chargeId per contract: first 12 hex chars of sha256(caseId + kind + testPath + claim)
+      const chargeId = createHash("sha256")
+        .update(c.caseId + base.kind + base.testPath + base.claim)
+        .digest("hex")
+        .slice(0, 12);
+      return [{ ...base, chargeId, caseId: c.caseId, model: opts.model }].slice(0, opts.maxCharges);
     },
     assess: async (ch) => ({ chargeId: ch.chargeId, accepted: true, reasons: [], costUsd: 0 }),
     judge: async (ch) => ({
