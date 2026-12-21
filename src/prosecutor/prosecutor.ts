@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Case, Charge, ProsecuteFailure } from "../contracts/types.ts";
+import { assertHexId } from "../safety/sanitize.ts";
 import { exec as realExec, type ExecFn } from "../sandbox/exec.ts";
 import type { Sandbox } from "../sandbox/sandbox.ts";
 import { runTirion as realRunTirion, type TirionRequest, type TirionResult } from "../tirion/tirion.ts";
@@ -179,8 +180,10 @@ export function createProsecutor(deps: ProsecutorDeps) {
   }
 
   async function prepare(c: Case, maxCharges: number): Promise<string> {
+    assertHexId(c.commit.sha, "commit sha");
+    assertHexId(c.commit.parentSha, "parent sha");
     await deps.sandbox.checkout(c.commit.sha);
-    const diff = truncateDiff(await git(["show", "--patch", "--stat", "--format=", c.commit.sha]));
+    const diff = truncateDiff(await git(["show", "--patch", "--stat", "--format=", c.commit.sha, "--"]));
     return buildPrompt({
       message: c.commit.message,
       diff,

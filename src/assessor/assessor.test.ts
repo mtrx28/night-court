@@ -62,9 +62,11 @@ const table: [string, Partial<Charge>, string[]][] = [
   ["R3 message toBe", { testCode: GOOD_CODE + 'expect(e.message).toBe("boom");' }, ["R3-exact-error-message"]],
   ["R3 toThrow regex is fine", { testCode: GOOD_CODE + "expect(f).toThrow(/bo/);" }, []],
   ["R3 bare toThrow is fine", { testCode: GOOD_CODE + "expect(f).toThrow();" }, []],
-  ["R4 path outside dir", { testPath: "test/other.test.ts" }, ["R4-no-oracle-or-bad-path"]],
-  ["R4 path traversal", { testPath: "test/night-court/../../x.test.ts" }, ["R4-no-oracle-or-bad-path"]],
-  ["R4 absolute path", { testPath: "/etc/x.test.ts" }, ["R4-no-oracle-or-bad-path"]],
+  ["R4 path outside dir", { testPath: "test/other.test.ts" }, ["R4-no-oracle-or-bad-path", "R5-unsafe-test-path"]],
+  ["R4 path traversal", { testPath: "test/night-court/../../x.test.ts" }, ["R4-no-oracle-or-bad-path", "R5-unsafe-test-path"]],
+  ["R4 absolute path", { testPath: "/etc/x.test.ts" }, ["R4-no-oracle-or-bad-path", "R5-unsafe-test-path"]],
+  ["R5 only: not a .test.ts file", { testPath: "test/night-court/a.mjs" }, ["R5-unsafe-test-path"]],
+  ["R5 only: control character", { testPath: "test/night-court/a\u0001.test.ts" }, ["R5-unsafe-test-path"]],
   ["R4 missing oracle ref", { oracle: { source: "parent", ref: "" } }, ["R4-no-oracle-or-bad-path"]],
   ["R4 missing oracle", { oracle: undefined as never }, ["R4-no-oracle-or-bad-path"]],
   [
@@ -75,6 +77,7 @@ const table: [string, Partial<Charge>, string[]][] = [
       "R2-time-or-network-without-fakes",
       "R3-exact-error-message",
       "R4-no-oracle-or-bad-path",
+      "R5-unsafe-test-path",
     ],
   ],
 ];
@@ -107,6 +110,6 @@ describe("assess", () => {
   });
   it("rejects with rule ids", async () => {
     const r = await assess(charge({ testPath: "nope.ts" }), c);
-    expect(r).toMatchObject({ accepted: false, reasons: ["R4-no-oracle-or-bad-path"], costUsd: 0 });
+    expect(r).toMatchObject({ accepted: false, reasons: ["R4-no-oracle-or-bad-path", "R5-unsafe-test-path"], costUsd: 0 });
   });
 });

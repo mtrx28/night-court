@@ -1,8 +1,12 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { JsonValue } from "@future-agi/omega-core";
 import { checkGate } from "../../scripts/check-gate.ts";
 import type { Case, Charge, EvidenceRun, FixResult, GateStatus, Judgement, PrRecord } from "../contracts/types.ts";
 import { runEffect, type EffectOptions } from "../orchestrator/effects.ts";
 import { exec as realExec, type ExecFn } from "../sandbox/exec.ts";
+import { assertHexId, safeText } from "../safety/sanitize.ts";
 
 /** The only repository Night Court may push to or open PRs on. */
 export const ALLOWED_REPO = "mtrx28/h3";
@@ -27,7 +31,7 @@ export function prNumberFromUrl(text: string): number | undefined {
 }
 
 export function prTitle(fix: FixResult, ch: Charge): string {
-  return `fix: ${ch.claim} (Night Court ${fix.chargeId})`;
+  return `fix: ${safeText(ch.claim, 150)} (Night Court ${safeText(fix.chargeId, 40)})`;
 }
 
 function runLine(r: EvidenceRun): string {
@@ -35,11 +39,12 @@ function runLine(r: EvidenceRun): string {
 }
 
 export function buildPrBody(fix: FixResult, ch: Charge, c: Case, j?: Judgement): string {
+  const t = (s: string, n = 200) => safeText(s, n);
   const lines = [
-    `## Night Court: ${ch.chargeId}`,
+    `## Night Court: ${t(ch.chargeId, 40)}`,
     "",
-    `**Claim:** ${ch.claim}`,
-    `**Case:** \`${c.caseId}\` (${c.commit.message.split(/\r?\n/)[0]})`,
+    `**Claim:** ${t(ch.claim, 300)}`,
+    `**Case:** \`${t(c.caseId, 80)}\` (${t(c.commit.message.split(/\r?\n/)[0] ?? "")})`,
     "",
     "### Evidence: failing, then passing",
     `- Parent \`${c.commit.parentSha.slice(0, 7)}\`: ${j?.onParent.length ? j.onParent.map(runLine).join("; ") : "n/a"}`,
@@ -48,9 +53,9 @@ export function buildPrBody(fix: FixResult, ch: Charge, c: Case, j?: Judgement):
     `- After the fix: new test passes ${fix.newTestPasses ? "3/3" : "NOT 3/3"}; full suite ${fix.suitePasses ? "has no new failures" : "HAS new failures"}`,
     "",
     "### Judge",
-    `Verdict: **${j?.verdict ?? "convicted"}**. ${(j?.notes ?? []).map((n) => `\n- ${n}`).join("")}`,
+    `Verdict: **${j?.verdict ?? "convicted"}**. ${(j?.notes ?? []).map((n) => `\n- ${t(n, 300)}`).join("")}`,
     "",
-    `Test: \`${ch.testPath}\``,
+    `Test: \`${t(ch.testPath, 200)}\``,
     `Model: ${fix.model} · cost $${fix.costUsd.toFixed(2)}`,
     "",
     "```",
@@ -59,7 +64,7 @@ export function buildPrBody(fix: FixResult, ch: Charge, c: Case, j?: Judgement):
     "",
     "_Opened as a draft by Night Court. It is marked ready only after the SonarQube quality gate passes._",
   ];
-  return lines.join("\n");
+  return safeText(lines.join("\n"), 20_000, { multiline: true });
 }
 
 export interface BailiffDeps {
@@ -132,6 +137,8 @@ export function createBailiff(deps: BailiffDeps) {
 
   return async function openPr(fix: FixResult, ch: Charge, c: Case, j?: Judgement): Promise<PrRecord> {
     assertAllowedRepo(repo);
+    assertHexId(ch.chargeId, "chargeId");
+    if (fix.branch !== `night-court/${ch.chargeId}`) throw new Error(`unexpected branch name ${safeText(fix.branch, 80)}`);
     const url = (await git(["remote", "get-url", remote])).stdout.trim();
     if (!remoteMatchesRepo(url, repo)) throw new Error(`remote ${remote} (${url}) is not ${repo}`);
     const key = `${c.caseId}:${ch.chargeId}`;
@@ -140,12 +147,21 @@ export function createBailiff(deps: BailiffDeps) {
       key,
       async () => {
         const branch = await chooseRemoteBranch(fix.branch);
-        const pushed = await git(["push", remote, `${fix.branch}:refs/heads/${branch}`]);
+        const pushed = await git(["push", "--", remote, `${fix.branch}:refs/heads/${branch}`]);
         if (pushed.code !== 0) throw new Error(`git push failed: ${pushed.stderr.trim().slice(0, 300)}`);
-        const r = await ghRun([
-          "pr", "create", "--draft", "--repo", repo, "--base", "main", "--head", branch,
-          "--title", prTitle(fix, ch), "--body", buildPrBody(fix, ch, c, j),
-        ]);
+        // Model-derived text goes in as --title=<value> and a body FILE, never as a bare argument.
+        const tmp = mkdtempSync(path.join(tmpdir(), "nc-pr-"));
+        let r: Awaited<ReturnType<ExecFn>>;
+        try {
+          const bodyFile = path.join(tmp, "body.md");
+          writeFileSync(bodyFile, buildPrBody(fix, ch, c, j));
+          r = await ghRun([
+            "pr", "create", "--draft", "--repo", repo, "--base", "main", "--head", branch,
+            `--title=${prTitle(fix, ch)}`, `--body-file=${bodyFile}`,
+          ]);
+        } finally {
+          rmSync(tmp, { recursive: true, force: true });
+        }
         const number = prNumberFromUrl(r.stdout);
         if (r.code !== 0 || number === undefined) throw new Error(`gh pr create failed: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
         return { key, number, url: r.stdout.trim().split(/\s+/).pop()!, draft: true } as unknown as JsonValue;

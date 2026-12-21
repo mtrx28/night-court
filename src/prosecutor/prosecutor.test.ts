@@ -24,7 +24,7 @@ describe("fencedBlock", () => {
   });
 });
 
-const PARENT = "p".repeat(40);
+const PARENT = "a".repeat(40);
 const good = {
   claim: "parse('') now throws",
   oracle: { source: "parent", ref: "ignored" },
@@ -120,7 +120,7 @@ describe("prosecute", () => {
     caseId: "target:abc",
     commit: {
       repo: "target",
-      sha: "abc",
+      sha: "abc1234",
       parentSha: PARENT,
       message: "fix: m",
       filesChanged: ["src/utils/body.ts", "docs/readme.md", "test/body.test.ts"],
@@ -154,7 +154,7 @@ describe("prosecute", () => {
       tirion: (req) => (reqs.push(req), Promise.resolve(tr({ text: okText }))),
     });
     const charges = await prosecute(c, { model: "m1", budgetUsd: 1 });
-    expect(checkouts).toContain("abc");
+    expect(checkouts).toContain("abc1234");
     expect(reqs).toHaveLength(1);
     expect(reqs[0]).toMatchObject({ mode: "ask", role: "prosecutor", model: "m1" });
     expect(reqs[0]!.prompt).toContain("diff --git a/src/utils/body.ts");

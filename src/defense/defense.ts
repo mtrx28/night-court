@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Case, Charge, FixResult, Judgement } from "../contracts/types.ts";
 import { exec as realExec, type ExecFn } from "../sandbox/exec.ts";
+import { assertHexId, safeTestPathIn } from "../safety/sanitize.ts";
+import { safeText } from "../safety/sanitize.ts";
 import { safeJoin, type Sandbox } from "../sandbox/sandbox.ts";
 import { newFailures } from "../sandbox/vitest-report.ts";
 import { runTirion as realRunTirion, type TirionRequest, type TirionResult } from "../tirion/tirion.ts";
@@ -43,7 +45,7 @@ export function scopeViolations(changed: readonly string[], testPath: string): s
 }
 
 export function fixCommitMessage(claim: string, chargeId: string): string {
-  return `fix: ${claim} (Night Court ${chargeId})`;
+  return `fix: ${safeText(claim, 150)} (Night Court ${safeText(chargeId, 40)})`;
 }
 
 export interface DefenseDeps {
@@ -81,7 +83,9 @@ export function createDefense(deps: DefenseDeps) {
     _j: Judgement,
     opts: { model: string; budgetUsd: number },
   ): Promise<FixResult> {
+    assertHexId(ch.chargeId, "chargeId");
     const branch = `night-court/${ch.chargeId}`;
+    if (!safeTestPathIn(deps.dir, ch.testPath)) throw new Error(`unsafe test path: ${safeText(String(ch.testPath), 80)}`);
     let cost = 0;
     const meta: { sessionId?: string } = {};
     const done = (status: FixResult["status"], note: string, extra: Partial<FixResult> = {}): FixResult => {
@@ -108,7 +112,7 @@ export function createDefense(deps: DefenseDeps) {
     const fetched = await git(["fetch", FORK_REMOTE, "main"]);
     if (fetched.code !== 0) return done("no-gated-fix", `could not fetch fork main: ${fetched.stderr.trim().slice(0, 200)}`);
     await deps.sandbox.checkout(`${FORK_REMOTE}/main`);
-    const created = await git(["checkout", "-B", branch]);
+    const created = await git(["checkout", "-B", branch, "--"]);
     if (created.code !== 0) return done("no-gated-fix", `could not create ${branch}: ${created.stderr.trim().slice(0, 200)}`);
     const head = (await git(["rev-parse", "HEAD"])).stdout.trim();
 
@@ -163,7 +167,7 @@ export function createDefense(deps: DefenseDeps) {
     const committed = await git([
       "-c", "user.name=Night Court",
       "-c", "user.email=night-court@users.noreply.github.com",
-      "commit", "-m", fixCommitMessage(ch.claim, ch.chargeId),
+      "commit", `--message=${fixCommitMessage(ch.claim, ch.chargeId)}`,
     ]);
     if (committed.code !== 0) return done("no-gated-fix", `commit failed: ${committed.stderr.trim().slice(0, 200)}`, flags);
     const diffStat = (await git(["show", "--stat", "--format=", "HEAD"])).stdout.trim();

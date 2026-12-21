@@ -13,9 +13,9 @@ afterEach(() => {
 });
 
 const fix: FixResult = {
-  chargeId: "abc",
+  chargeId: "abc1234",
   status: "fixed",
-  branch: "night-court/abc",
+  branch: "night-court/abc1234",
   diffStat: " src/a.ts | 2 +-",
   suitePasses: true,
   newTestPasses: true,
@@ -23,10 +23,10 @@ const fix: FixResult = {
   model: "m",
   costUsd: 0.5,
 };
-const ch = { chargeId: "abc", claim: "parse('') throws", testPath: "test/night-court/a.test.ts" } as Charge;
+const ch = { chargeId: "abc1234", claim: "parse('') throws", testPath: "test/night-court/a.test.ts" } as Charge;
 const c = { caseId: "target:s1", commit: { sha: "s1234567", parentSha: "p1234567", message: "refactor: tidy\n\nbody" } } as Case;
 const j: Judgement = {
-  chargeId: "abc",
+  chargeId: "abc1234",
   verdict: "convicted",
   onParent: [{ sha: "p", variant: "default", runs: 5, passes: 5, fails: 0, errors: 0, durationMs: 1 }],
   onMerge: [{ sha: "s", variant: "default", runs: 5, passes: 0, fails: 5, errors: 0, durationMs: 1 }],
@@ -115,11 +115,11 @@ describe("createBailiff.openPr", () => {
   it("pushes without force, opens a draft on mtrx28/h3, then marks ready when the gate is OK", async () => {
     const { open, calls } = setup({ gates: ["PENDING", "PENDING", "OK"] });
     const pr = await open(fix, ch, c, j);
-    expect(pr).toMatchObject({ key: "target:s1:abc", number: 7, draft: false, gate: "OK" });
+    expect(pr).toMatchObject({ key: "target:s1:abc1234", number: 7, draft: false, gate: "OK" });
     const text = calls.join("\n");
-    expect(text).toContain("git push fork night-court/abc:refs/heads/night-court/abc");
+    expect(text).toContain("git push -- fork night-court/abc1234:refs/heads/night-court/abc1234");
     expect(text).not.toMatch(/--force|\s-f\s/);
-    expect(text).toContain("gh pr create --draft --repo mtrx28/h3 --base main --head night-court/abc");
+    expect(text).toContain("gh pr create --draft --repo mtrx28/h3 --base main --head night-court/abc1234");
     expect(text).toContain("gh pr ready 7 --repo mtrx28/h3");
   });
 
@@ -139,12 +139,12 @@ describe("createBailiff.openPr", () => {
   });
 
   it("appends -2 when the branch name is taken by another commit, and reuses it when it is ours", async () => {
-    const taken = setup({ existing: { "night-court/abc": "OTHER" } });
+    const taken = setup({ existing: { "night-court/abc1234": "OTHER" } });
     await taken.open(fix, ch, c, j);
-    expect(taken.calls.join("\n")).toContain("night-court/abc:refs/heads/night-court/abc-2");
-    const ours = setup({ existing: { "night-court/abc": "LOCAL" } });
+    expect(taken.calls.join("\n")).toContain("night-court/abc1234:refs/heads/night-court/abc1234-2");
+    const ours = setup({ existing: { "night-court/abc1234": "LOCAL" } });
     await ours.open(fix, ch, c, j);
-    expect(ours.calls.join("\n")).toContain("night-court/abc:refs/heads/night-court/abc\n");
+    expect(ours.calls.join("\n")).toContain("night-court/abc1234:refs/heads/night-court/abc1234\n");
   });
 
   it("is idempotent: a second call skips push and PR creation", async () => {
@@ -157,11 +157,36 @@ describe("createBailiff.openPr", () => {
   });
 
   it("reconciles with gh pr list after a crash between create and the journal write", async () => {
-    const { open, calls, store } = setup({ prs: { "night-court/abc": { number: 9, url: "https://github.com/mtrx28/h3/pull/9", isDraft: true } } });
-    await store.save({ taskId: "t", epochId: "effects", stepId: "target:s1:abc", idempotencyKey: "target:s1:abc", stepKind: "activity", status: "started", input: { key: "target:s1:abc" } });
+    const { open, calls, store } = setup({ prs: { "night-court/abc1234": { number: 9, url: "https://github.com/mtrx28/h3/pull/9", isDraft: true } } });
+    await store.save({ taskId: "t", epochId: "effects", stepId: "target:s1:abc1234", idempotencyKey: "target:s1:abc1234", stepKind: "activity", status: "started", input: { key: "target:s1:abc1234" } });
     const pr = await open(fix, ch, c, j);
     expect(pr.number).toBe(9);
     expect(calls.join("\n")).not.toContain("git push");
+  });
+
+  it("passes hostile text only as --title=, a body file, and after -- for git", async () => {
+    const { open, calls } = setup();
+    const evil = { ...ch, claim: "--force\n\u001b[31m" + "x".repeat(50_000) } as Charge;
+    await open(fix, evil, c, j);
+    const create = calls.find((l) => l.startsWith("gh pr create"))!;
+    expect(create).toMatch(/--title=fix: force x+ \(Night Court abc1234\)/);
+    expect(create).toContain("--body-file=");
+    expect(create).not.toContain("--body ");
+    expect(create.length).toBeLessThan(1000);
+    expect(create).not.toContain("\u001b");
+  });
+
+  it("rejects a non-hex chargeId or a branch that does not match it", async () => {
+    const { open, calls } = setup();
+    await expect(open({ ...fix, chargeId: "--force" }, { ...ch, chargeId: "--force" } as Charge, c, j)).rejects.toThrow(/hex id/);
+    await expect(open({ ...fix, branch: "night-court/other" }, ch, c, j)).rejects.toThrow(/unexpected branch/);
+    expect(calls.some((l) => l.startsWith("git push"))).toBe(false);
+  });
+
+  it("body text is sanitised and capped", () => {
+    const body = buildPrBody(fix, { ...ch, claim: "a\u001b[1m" + "b".repeat(60_000) } as Charge, c, j);
+    expect(body).not.toContain("\u001b");
+    expect(body.length).toBeLessThanOrEqual(20_000);
   });
 
   it("refuses a remote that is not mtrx28/h3 before doing anything", async () => {

@@ -109,8 +109,22 @@ describe("createDefense", () => {
     expect(order.indexOf("fetch fork main")).toBeLessThan(order.indexOf("checkout fork/main"));
     expect(order.indexOf("checkout -B night-court/abc123def456")).toBeGreaterThan(order.indexOf("checkout fork/main"));
     expect(order).toContain("runTest x3");
-    expect(order).toContain("commit -m fix: parse('') throws (Night Court abc123def456)");
+    expect(order).toContain("commit --message=fix: parse('') throws (Night Court abc123def456)");
     expect(order).not.toContain("push");
+  });
+
+  it("rejects a non-hex chargeId or an unsafe test path before touching git", async () => {
+    const s = setup();
+    await expect(s.defend({ ...ch, chargeId: "--force" } as Charge, c, j, opts)).rejects.toThrow(/hex id/);
+    await expect(s.defend({ ...ch, testPath: "../../x.test.ts" } as Charge, c, j, opts)).rejects.toThrow(/unsafe test path/);
+    expect(s.calls).toHaveLength(0);
+  });
+
+  it("commit message from a hostile claim is a single sanitised --message= argument", async () => {
+    const s = setup();
+    await s.defend({ ...ch, claim: "--amend\n\u001b[0m evil" } as Charge, c, j, opts);
+    const line = s.calls.find((l) => l.includes("commit --message="))!;
+    expect(line).toContain("--message=fix: amend evil (Night Court abc123def456)");
   });
 
   it("reports 'already fixed on main' when the test passes there, without calling Tirion", async () => {

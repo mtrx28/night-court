@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { AssessorResult, Case, Charge } from "../contracts/types.ts";
+import { safeTestPath } from "../safety/sanitize.ts";
 
 export const TEST_DIR = "test/night-court/";
 
@@ -7,7 +8,8 @@ export type RuleId =
   | "R1-mocks-unit-under-test"
   | "R2-time-or-network-without-fakes"
   | "R3-exact-error-message"
-  | "R4-no-oracle-or-bad-path";
+  | "R4-no-oracle-or-bad-path"
+  | "R5-unsafe-test-path";
 
 /** Remove block comments (linear scan, no backtracking). An unterminated block is left alone. */
 function stripBlockComments(code: string): string {
@@ -101,6 +103,7 @@ export function assessRules(ch: Charge, changedFiles: readonly string[]): RuleId
   if (usesTimeOrNetwork(code)) reasons.push("R2-time-or-network-without-fakes");
   if (assertsExactErrorMessage(code)) reasons.push("R3-exact-error-message");
   if (!hasOracle(ch.oracle) || !testPathOk(ch.testPath)) reasons.push("R4-no-oracle-or-bad-path");
+  if (!safeTestPath(ch.testPath)) reasons.push("R5-unsafe-test-path");
   return reasons;
 }
 
