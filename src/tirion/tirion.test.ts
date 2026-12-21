@@ -74,8 +74,54 @@ describe("runTirion", () => {
     expect(r.ok).toBe(true);
     expect(seen).toContain("mx");
   });
-  it("is not ok on timeout", async () => {
-    const exec: ExecFn = () => Promise.resolve({ code: null, stdout: "", stderr: "", timedOut: true });
-    expect((await runTirion(req, { exec, env: {} })).ok).toBe(false);
+  it("is not ok on timeout and does not retry", async () => {
+    let calls = 0;
+    const exec: ExecFn = () => {
+      calls++;
+      return Promise.resolve({ code: null, stdout: "", stderr: "", timedOut: true });
+    };
+    const r = await runTirion(req, { exec, env: {} });
+    expect(r).toMatchObject({ ok: false, reason: "timeout" });
+    expect(calls).toBe(1);
+  });
+  it("retries a stream failure with 15s/45s/120s backoff, then succeeds", async () => {
+    const results = [
+      { code: 75, stdout: "", stderr: "connection lost", timedOut: false },
+      { code: 1, stdout: "", stderr: "boom", timedOut: false },
+      { code: 0, stdout: recorded, stderr: "", timedOut: false },
+    ];
+    const waits: number[] = [];
+    const exec: ExecFn = () => Promise.resolve(results.shift()!);
+    const r = await runTirion(req, { exec, env: {}, sleep: (ms) => (waits.push(ms), Promise.resolve()) });
+    expect(r).toMatchObject({ ok: true, attempts: 3 });
+    expect(waits).toEqual([15_000, 45_000]);
+  });
+  it("returns provider-error after 3 retries", async () => {
+    let calls = 0;
+    const waits: number[] = [];
+    const exec: ExecFn = () => {
+      calls++;
+      return Promise.resolve({ code: 75, stdout: "", stderr: "x", timedOut: false });
+    };
+    const r = await runTirion(req, { exec, env: {}, sleep: (ms) => (waits.push(ms), Promise.resolve()) });
+    expect(r).toMatchObject({ ok: false, reason: "provider-error", attempts: 4 });
+    expect(calls).toBe(4);
+    expect(waits).toEqual([15_000, 45_000, 120_000]);
+  });
+  it("treats a spawn failure as a provider failure", async () => {
+    const exec: ExecFn = () => Promise.resolve({ code: null, stdout: "", stderr: "spawn error", timedOut: false });
+    const r = await runTirion(req, { exec, env: {}, sleep: () => Promise.resolve() });
+    expect(r.reason).toBe("provider-error");
+  });
+  it("does not retry when a result JSON exists, even if not ok", async () => {
+    let calls = 0;
+    const failedJson = JSON.stringify({ session_id: "s", outcome: { status: "failed" } });
+    const exec: ExecFn = () => {
+      calls++;
+      return Promise.resolve({ code: 1, stdout: failedJson, stderr: "", timedOut: false });
+    };
+    const r = await runTirion(req, { exec, env: {}, sleep: () => Promise.resolve() });
+    expect(r.ok).toBe(false);
+    expect(calls).toBe(1);
   });
 });

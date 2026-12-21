@@ -9,6 +9,9 @@ export interface TirionResult {
   costUsd: number;
   sessionId: string | undefined;
   exitCode: number | null;
+  /** Set when ok is false: "provider-error" (retries exhausted; caller logs mistrial-env) or "timeout". */
+  reason?: "provider-error" | "timeout";
+  attempts?: number;
 }
 
 export interface TirionRequest {
@@ -96,18 +99,42 @@ export function parseTirionOutput(stdout: string, exitCode: number | null): Tiri
   };
 }
 
+/** Wait before retry 1, 2, 3 after a provider or stream failure. */
+export const RETRY_BACKOFF_MS = [15_000, 45_000, 120_000];
+
+const realSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A provider/stream failure: non-zero exit (e.g. 75 connection lost) with no result JSON, or a spawn failure. */
+function isProviderFailure(r: { code: number | null; stdout: string }): boolean {
+  if (r.code === 0) return false;
+  if (r.code === null) return true;
+  return parseTirionOutput(r.stdout, r.code).json === undefined;
+}
+
 export async function runTirion(
   req: TirionRequest,
-  deps: { exec?: ExecFn; env?: NodeJS.ProcessEnv; bin?: string } = {},
+  deps: {
+    exec?: ExecFn;
+    env?: NodeJS.ProcessEnv;
+    bin?: string;
+    sleep?: (ms: number) => Promise<void>;
+    backoffMs?: number[];
+  } = {},
 ): Promise<TirionResult> {
   const run = deps.exec ?? realExec;
+  const sleep = deps.sleep ?? realSleep;
+  const backoff = deps.backoffMs ?? RETRY_BACKOFF_MS;
   const model = req.model ?? modelForRole(req.role, deps.env);
-  const r = await run(deps.bin ?? "tirion", buildTirionArgs(req, model), {
-    cwd: req.cwd,
-    timeoutMs: (req.timeoutSec + 30) * 1000,
-  });
-  if (r.timedOut || r.code === null) {
-    return { ok: false, text: "", json: undefined, costUsd: 0, sessionId: undefined, exitCode: r.code };
+  const args = buildTirionArgs(req, model);
+  for (let attempt = 1; ; attempt++) {
+    const r = await run(deps.bin ?? "tirion", args, { cwd: req.cwd, timeoutMs: (req.timeoutSec + 30) * 1000 });
+    if (r.timedOut) {
+      return { ok: false, text: "", json: undefined, costUsd: 0, sessionId: undefined, exitCode: r.code, reason: "timeout", attempts: attempt };
+    }
+    if (!isProviderFailure(r)) return { ...parseTirionOutput(r.stdout, r.code), attempts: attempt };
+    if (attempt > backoff.length) {
+      return { ok: false, text: "", json: undefined, costUsd: 0, sessionId: undefined, exitCode: r.code, reason: "provider-error", attempts: attempt };
+    }
+    await sleep(backoff[attempt - 1] as number);
   }
-  return parseTirionOutput(r.stdout, r.code);
 }
