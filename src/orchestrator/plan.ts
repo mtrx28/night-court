@@ -135,6 +135,7 @@ export function buildSummary(state: NightState, endedAt: IsoTime): NightSummary 
       const pr = r.prs.find((p) => p.key === `${c.caseId}:${charge.chargeId}`);
       if (assessor) entry.assessor = assessor;
       if (judgement) entry.judgement = judgement;
+      if (judgement?.question) entry.question = judgement.question;
       if (fix) entry.fix = fix;
       if (pr) entry.pr = pr;
       entries.push(entry);
@@ -143,7 +144,7 @@ export function buildSummary(state: NightState, endedAt: IsoTime): NightSummary 
       if (judgement) {
         if (judgement.verdict === "acquitted" || judgement.verdict === "dismissed-assessor" || judgement.verdict === "dismissed-oracle") funnel.dismissed++;
         else if (judgement.verdict.startsWith("mistrial")) funnel.mistrials++;
-        else if (judgement.verdict === "convicted") funnel.proven++;
+        else if (judgement.verdict === "convicted" || judgement.verdict === "intent-unclear") funnel.proven++;
       }
       if (fix?.status === "fixed") funnel.fixed++;
     }

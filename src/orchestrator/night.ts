@@ -16,7 +16,9 @@ import {
   toolStep,
 } from "@future-agi/omega-core";
 import type { JsonValue } from "@future-agi/omega-core";
-import type { Judgement, NightSummary, PrRecord } from "../contracts/types.ts";
+import { backlogSince, DEFAULT_BACKLOG_DAYS } from "../clerk/clerk.ts";
+import type { CommitRef, Judgement, PrRecord } from "../contracts/types.ts";
+import { writeDocketFiles } from "../reporter/reporter.ts";
 import { createWiring } from "../wiring.ts";
 import type { Wiring } from "../wiring.ts";
 import { runEffect } from "./effects.ts";
@@ -31,6 +33,7 @@ import {
   freezeDocket,
   newState,
   parseStepId,
+  REPORTER_STEP,
   resumePosition,
   stepList,
 } from "./plan.ts";
@@ -55,21 +58,6 @@ function readJson<T>(file: string): T | undefined {
   return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : undefined;
 }
 
-/** Stand-in docket until the Court Reporter module exists. */
-function renderDocketStub(s: NightSummary): string {
-  const f = s.funnel;
-  return [
-    `# Night Court docket ${s.nightId} (stub reporter)`,
-    "",
-    `${f.filed} filed, ${f.assessorRejected} rejected by assessor, ${f.dismissed} dismissed, ` +
-      `${f.mistrials} mistrials, ${f.proven} proven, ${f.fixed} fixed. Cost $${s.costUsd.toFixed(2)}.`,
-    `Resumes: ${s.resumes.length}${s.untouched ? " (untouched)" : ""}`,
-    "",
-    ...s.entries.map((e) => `- ${e.case.caseId}: ${e.judgement?.verdict ?? e.mistrial?.verdict ?? "no charge"}${e.pr ? ` PR #${e.pr.number}` : ""}`),
-    "",
-  ].join("\n");
-}
-
 export async function runNight(opts: NightOptions = {}): Promise<NightState> {
   const env = opts.env ?? process.env;
   const now = opts.now ?? (() => new Date());
@@ -82,6 +70,10 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
   const stepDelayMs = Number(env["NC_STEP_DELAY_MS"] ?? 0);
   const budgetUsd = Number(env["NC_NIGHT_BUDGET_USD"] ?? 5);
   const maxCharges = Number(env["NC_MAX_CHARGES_PER_COMMIT"] ?? 4);
+  const backlogDays = Number(env["NC_BACKLOG_DAYS"] ?? DEFAULT_BACKLOG_DAYS);
+  // Stub runs are single-pass; real runs stay on shift for NC_SHIFT_HOURS (default 7).
+  const shiftMs = Number(env["NC_SHIFT_HOURS"] ?? (env["NC_STUBS"] === "1" ? 0 : 7)) * 3600_000;
+  const quietSleepMs = Number(env["NC_QUIET_SLEEP_MS"] ?? 30 * 60_000);
   const models = {
     prosecutor: env["NC_MODEL_PROSECUTOR"] || "stub-model-a",
     defense: env["NC_MODEL_DEFENSE"] || "stub-model-b",
@@ -131,7 +123,7 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
 
   async function clerk(): Promise<void> {
     const until = env["NC_UNTIL"] ?? isoNow();
-    const since = env["NC_SINCE"] ?? new Date(Date.parse(until) - 24 * 3600 * 1000).toISOString();
+    const since = env["NC_SINCE"] ?? backlogSince(now(), backlogDays);
     const commits = await platform.collectCommits(since);
     st.frozen = freezeDocket(commits, since, until);
     logger.log("info", "clerk", "clerk", "docket frozen", {
@@ -186,6 +178,8 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
           if (!r.assessments.find((a) => a.chargeId === ch.chargeId)?.accepted) continue;
           const j = budgetExhausted(st.spentUsd, st.budgetUsd) ? budgetMistrial(ch.chargeId) : await engine.judge(ch, c);
           r.judgements.push(j);
+          if (j.revisedCharge) r.charges[r.charges.indexOf(ch)] = j.revisedCharge;
+          st.spentUsd += j.costUsd ?? 0;
           logger.log("info", stage, stepId, `verdict ${j.verdict}`, { ...ids, chargeId: ch.chargeId });
         }
         return;
@@ -210,9 +204,11 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
       case "bailiff": {
         r.prs = [];
         for (const fix of r.fixes) {
-          if (fix.status !== "fixed" || fix.gate !== "OK") continue;
+          // The real Defense returns gate PENDING; the Bailiff polls the gate and reports it back.
+          if (fix.status !== "fixed" || (fix.gate !== "OK" && fix.gate !== "PENDING")) continue;
           const ch = r.charges.find((x) => x.chargeId === fix.chargeId);
           if (!ch) continue;
+          const judgement = r.judgements.find((x) => x.chargeId === fix.chargeId);
           const key = `bailiff:${c.caseId}:${ch.chargeId}`;
           // Stub stand-in for "look for an existing PR on branch night-court/<chargeId>".
           const prFile = join(dir, "prs", `${fix.branch.replaceAll("/", "_")}.json`);
@@ -220,7 +216,7 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
             key,
             async () => {
               await sleep(stepDelayMs);
-              const pr = await platform.openPr(fix, ch, c);
+              const pr = await platform.openPr(fix, ch, c, judgement);
               writeAtomic(prFile, JSON.stringify(pr));
               crashAfterApply(stepId);
               return pr as unknown as JsonValue;
@@ -228,7 +224,15 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
             async () => readJson<JsonValue>(prFile),
             effectOpts,
           );
-          r.prs.push(out.result as unknown as PrRecord);
+          const pr = out.result as unknown as PrRecord;
+          r.prs.push(pr);
+          if (pr.gate) {
+            fix.gate = pr.gate;
+            if (pr.gate !== "OK") {
+              fix.status = "no-gated-fix";
+              fix.note = `SonarQube gate ${pr.gate} on PR #${pr.number}; left as draft`;
+            }
+          }
           logger.log("info", stage, stepId, `pr ${out.how}`, { ...ids, chargeId: ch.chargeId, data: { key } });
         }
         return;
@@ -246,8 +250,7 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
       async () => {
         await sleep(stepDelayMs);
         await platform.writeDocket(summary);
-        writeAtomic(join(dir, "summary.json"), JSON.stringify(summary, null, 2));
-        writeAtomic(docketFile, renderDocketStub(summary));
+        writeDocketFiles(summary, dir);
         crashAfterApply(stepId);
         return docketFile;
       },
@@ -322,9 +325,46 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
     if (out.status !== "succeeded") throw new Error(`workflow night-${name} ended with status ${out.status}`);
   }
 
+  const shiftOver = () => now().getTime() - Date.parse(st.startedAt) >= shiftMs;
+
+  /** Queue empty: wait, sync upstream, and append commits not seen before as new cases. Returns how many. */
+  async function quietCycle(): Promise<number> {
+    const left = shiftMs - (now().getTime() - Date.parse(st.startedAt));
+    await sleep(Math.max(0, Math.min(quietSleepMs, left)));
+    if (shiftOver() || !st.frozen || !st.cases) return 0;
+    let fresh: CommitRef[];
+    try {
+      const known = new Set(st.frozen.commits.map((x) => x.sha));
+      fresh = (await platform.collectCommits(st.frozen.since)).filter((x) => !known.has(x.sha));
+    } catch (err) {
+      logger.log("error", "clerk", "quiet-cycle", `upstream sync failed: ${err instanceof Error ? err.message : String(err)}`);
+      return 0;
+    }
+    if (fresh.length === 0) {
+      logger.log("info", "clerk", "quiet-cycle", "quiet cycle: no new commits");
+      return 0;
+    }
+    const leads = await engine.getSonarLeads(env["SONAR_PROJECT_TARGET"] ?? "stub", st.frozen.since);
+    const added = platform.rankCases(fresh, leads, Math.max(0, st.budgetUsd - st.spentUsd));
+    st.frozen.commits.push(...fresh);
+    st.cases.push(...added);
+    for (const c of added) st.results[c.caseId] = emptyCaseResult();
+    persist();
+    logger.log("info", "clerk", "quiet-cycle", "new commits appended as cases", {
+      data: { shas: fresh.map((x) => x.sha), cases: st.cases.length },
+    });
+    return added.length;
+  }
+
   await runPhase("setup", SETUP_STEPS);
   if (!st.cases) throw new Error("setup finished without a case list");
-  await runPhase("main", stepList(st.cases.length).slice(SETUP_STEPS.length));
+  for (;;) {
+    // Phase names follow the case count, so a resume finds the same Omega checkpoint.
+    await runPhase(`main-${st.cases.length}`, stepList(st.cases.length).slice(SETUP_STEPS.length, -1));
+    if (shiftOver()) break;
+    await quietCycle();
+  }
+  await runPhase("report", [REPORTER_STEP]);
   logger.log("info", "orchestrator", "end", "night finished", { data: { spentUsd: st.spentUsd } });
   return st;
 }

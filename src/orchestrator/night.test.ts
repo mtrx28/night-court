@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { createStubEngine, createStubPlatform } from "../contracts/stubs.ts";
 import { readLog } from "./logger.ts";
 import { runNight } from "./night.ts";
 import { stepList } from "./plan.ts";
@@ -15,6 +16,71 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   dirs.push(d);
   return { NC_STUBS: "1", NC_RUNS_DIR: d, NC_NIGHT_ID: "test-night", ...extra };
 }
+
+describe("shift loop", () => {
+  it("stays on shift, appends new upstream commits as new cases and logs quiet cycles", async () => {
+    let t = Date.parse("2026-12-22T00:00:00Z");
+    let calls = 0;
+    const base = createStubPlatform();
+    const engine = createStubEngine();
+    const platform = {
+      ...base,
+      collectCommits: async (since: string) => {
+        const commits = await base.collectCommits(since);
+        calls++;
+        if (calls > 1) t += 3600_000; // each quiet cycle takes an hour of shift
+        return calls === 2 ? [...commits, { ...commits[0]!, sha: "newsha0000", parentSha: "newparent", mergedAt: "2026-12-22T00:30:00Z" }] : commits;
+      },
+    };
+    const e = env({ NC_SHIFT_HOURS: "2", NC_QUIET_SLEEP_MS: "1" });
+    const state = await runNight({ env: e, now: () => new Date(t), wiring: { engine, platform } });
+    expect(state.cases).toHaveLength(3);
+    expect(state.cases![2]!.caseId).toBe("target:newsha0000");
+    expect(Object.keys(state.done).sort()).toEqual([...stepList(3)].sort());
+    expect(state.finished).toBe(true);
+    expect(calls).toBe(3);
+    const log = readLog(join(e["NC_RUNS_DIR"]!, "test-night", "shift.log"));
+    expect(log.some((l) => l.msg === "new commits appended as cases")).toBe(true);
+    expect(log.some((l) => l.msg === "quiet cycle: no new commits")).toBe(true);
+    expect(log.filter((l) => l.msg === "step finished" && l.step === "reporter")).toHaveLength(1);
+  });
+
+  it("survives an upstream sync failure in a quiet cycle", async () => {
+    let t = Date.parse("2026-12-22T00:00:00Z");
+    let calls = 0;
+    const base = createStubPlatform();
+    const platform = {
+      ...base,
+      collectCommits: async (since: string) => {
+        calls++;
+        if (calls > 1) {
+          t += 3600_000;
+          throw new Error("network down");
+        }
+        return base.collectCommits(since);
+      },
+    };
+    const e = env({ NC_SHIFT_HOURS: "1", NC_QUIET_SLEEP_MS: "1" });
+    const state = await runNight({ env: e, now: () => new Date(t), wiring: { engine: createStubEngine(), platform } });
+    expect(state.finished).toBe(true);
+    const log = readLog(join(e["NC_RUNS_DIR"]!, "test-night", "shift.log"));
+    expect(log.some((l) => l.level === "error" && l.msg.includes("network down"))).toBe(true);
+  });
+});
+
+describe("bailiff gate handling", () => {
+  it("opens PRs for PENDING fixes and downgrades a fix whose gate came back ERROR", async () => {
+    const base = createStubEngine();
+    const engine = { ...base, defend: async (...a: Parameters<typeof base.defend>) => ({ ...(await base.defend(...a)), gate: "PENDING" as const }) };
+    const stub = createStubPlatform();
+    const platform = { ...stub, openPr: async (...a: Parameters<typeof stub.openPr>) => ({ ...(await stub.openPr(...a)), gate: "ERROR" as const }) };
+    const state = await runNight({ env: env(), wiring: { engine, platform } });
+    const fixes = Object.values(state.results).flatMap((r) => r.fixes);
+    expect(fixes).toHaveLength(2);
+    expect(fixes.every((f) => f.status === "no-gated-fix" && f.gate === "ERROR" && f.note?.includes("left as draft"))).toBe(true);
+    expect(Object.values(state.results).every((r) => r.prs.length === 1)).toBe(true);
+  });
+});
 
 describe("runNight on stubs", () => {
   it("runs every step once, writes the docket and logs JSON lines", async () => {
