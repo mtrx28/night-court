@@ -6,5 +6,6 @@ coverage/
 !.env.example
 workspace/
 spikes/.state/
+.pullplug/
 *.log.tmp
 .scannerwork/
