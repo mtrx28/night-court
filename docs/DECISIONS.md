@@ -43,3 +43,10 @@ Rules:
 - (a) The Clerk syncs the fork with `git merge upstream/main`, never a reset, so our CI commit survives.
 - (b) Defense fix branches are created from the CURRENT fork main and the fix is applied there, so PRs never conflict.
 - Pushes of rebased branches need a force; prefer new branch names to avoid force-pushes.
+
+## Tirion model and mode flags (verified 2026-12-22)
+Live call: `tirion --prompt "say hi" --format result-json --prompt-permission-mode fail-on-ask --timeout 60 --mode ask --build-base-model claude-haiku-4-5`.
+- Exit 0, `outcome.status` completed; result JSON `configured_model` = `claude-haiku-4-5`, `effective_model` = `claude-haiku-4-5-20251001`, about $0.03.
+- `--build-base-model <MODEL>` selects the model (overrides TIRION_BUILD_BASE_MODEL); `--mode ask|plan|build|orchestrate|freehand` sets the session mode.
+- `runTirion` mode defaults by role: Prosecutor and Assessor use `ask` (read-only), Defense uses `build`; `req.mode` overrides.
+- Headless runs write Tirion's own state under the user profile, so they fail inside the shell sandbox ("Access is denied"); run them unsandboxed.

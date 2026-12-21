@@ -44,6 +44,16 @@ describe("args and models", () => {
       "--build-base-model",
     );
   });
+  it("defaults mode by role and honours an explicit mode", () => {
+    const modeOf = (role: "prosecutor" | "defense" | "assessor", mode?: "ask" | "plan" | "build") => {
+      const a = buildTirionArgs({ prompt: "p", cwd: "/w", timeoutSec: 60, role, mode }, undefined);
+      return a[a.indexOf("--mode") + 1];
+    };
+    expect(modeOf("prosecutor")).toBe("ask");
+    expect(modeOf("assessor")).toBe("ask");
+    expect(modeOf("defense")).toBe("build");
+    expect(modeOf("defense", "plan")).toBe("plan");
+  });
   it("reads the model per role from env", () => {
     const env = { NC_MODEL_PROSECUTOR: "a", NC_MODEL_DEFENSE: " b ", NC_MODEL_ASSESSOR: "" };
     expect(modelForRole("prosecutor", env)).toBe("a");

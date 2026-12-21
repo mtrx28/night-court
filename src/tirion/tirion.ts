@@ -17,7 +17,7 @@ export interface TirionRequest {
   model?: string;
   timeoutSec: number;
   role: TirionRole;
-  /** Tirion session mode; defaults to build (the Defense edits files, others just write tests). */
+  /** Tirion session mode; defaults by role: build for the Defense, read-only ask for the Prosecutor and Assessor. */
   mode?: "ask" | "plan" | "build";
 }
 
@@ -30,6 +30,10 @@ const ROLE_ENV: Record<TirionRole, string> = {
 export function modelForRole(role: TirionRole, env: NodeJS.ProcessEnv = process.env): string | undefined {
   const v = env[ROLE_ENV[role]]?.trim();
   return v ? v : undefined;
+}
+
+export function defaultModeForRole(role: TirionRole): "ask" | "build" {
+  return role === "defense" ? "build" : "ask";
 }
 
 /** Always headless, JSON result, never prompting, always time-bounded. */
@@ -46,7 +50,7 @@ export function buildTirionArgs(req: TirionRequest, model: string | undefined): 
     "--cd",
     req.cwd,
     "--mode",
-    req.mode ?? "build",
+    req.mode ?? defaultModeForRole(req.role),
   ];
   if (model) args.push("--build-base-model", model);
   return args;
