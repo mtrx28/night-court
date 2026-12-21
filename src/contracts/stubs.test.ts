@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createStubEngine, createStubPlatform } from "./stubs.ts";
-import { createWiring } from "../wiring.ts";
+import { createWiring, missingEnv } from "../wiring.ts";
 
 describe("stub platform", () => {
   it("ranks by churn and splits the budget", async () => {
@@ -49,7 +49,22 @@ describe("wiring", () => {
     expect(w.engine).toBeDefined();
     expect(w.platform).toBeDefined();
   });
-  it("throws when real modules are requested", () => {
-    expect(() => createWiring({})).toThrow(/not built yet/);
+  it("real mode lists every missing required variable", () => {
+    expect(() => createWiring({ NC_STUBS: "0" })).toThrow(
+      /NC_TARGET_REPO_PATH, NC_FORK_REMOTE, SONAR_TOKEN, NC_MODEL_PROSECUTOR, NC_MODEL_DEFENSE/,
+    );
+    expect(() => createWiring({})).toThrow(/Missing required env/);
+  });
+  it("reports only what is missing and ignores blanks", () => {
+    const env = { NC_TARGET_REPO_PATH: "x", NC_FORK_REMOTE: " ", SONAR_TOKEN: "t", NC_MODEL_PROSECUTOR: "a", NC_MODEL_DEFENSE: "b" };
+    expect(missingEnv(env)).toEqual(["NC_FORK_REMOTE"]);
+    expect(missingEnv({ ...env, NC_FORK_REMOTE: "f" })).toEqual([]);
+  });
+  it("real mode needs journal options, and builds with them", () => {
+    const env = { NC_TARGET_REPO_PATH: "workspace/target", NC_FORK_REMOTE: "git@github.com:mtrx28/h3.git", SONAR_TOKEN: "t", NC_MODEL_PROSECUTOR: "a", NC_MODEL_DEFENSE: "b" };
+    expect(() => createWiring(env)).toThrow(/journal options/);
+    const w = createWiring(env, { effects: { store: {} as never, taskId: "t" } });
+    expect(typeof w.engine.prosecute).toBe("function");
+    expect(typeof w.platform.openPr).toBe("function");
   });
 });

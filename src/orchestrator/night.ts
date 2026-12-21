@@ -61,7 +61,6 @@ function readJson<T>(file: string): T | undefined {
 export async function runNight(opts: NightOptions = {}): Promise<NightState> {
   const env = opts.env ?? process.env;
   const now = opts.now ?? (() => new Date());
-  const { engine, platform } = opts.wiring ?? createWiring(env);
 
   const nightId = env["NC_NIGHT_ID"] ?? now().toISOString().slice(0, 10);
   const runsDir = env["NC_RUNS_DIR"] ?? "runs";
@@ -88,6 +87,13 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
     onNote: (how: EffectHow, key: string) =>
       logger.log("info", "effects", key, `effect ${how}`, { data: { key, how } }),
   };
+
+  const { engine, platform } =
+    opts.wiring ??
+    createWiring(env, {
+      effects: effectOpts,
+      log: (role) => (level, msg, data) => void logger.log(level, role, role, msg, data === undefined ? {} : { data }),
+    });
 
   let state = readJson<NightState>(stateFile);
   const persist = () => writeAtomic(stateFile, JSON.stringify(state));
