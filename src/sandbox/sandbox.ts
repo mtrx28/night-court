@@ -9,6 +9,9 @@ import {
   buildVitestArgs,
   classifyRun,
   summarize,
+  buildSuiteArgs,
+  classifySuite,
+  type SuiteResult,
   type RunOutcome,
   type Variant,
 } from "./vitest-report.ts";
@@ -37,6 +40,8 @@ export interface Sandbox {
   checkout(sha: string): Promise<void>;
   writeTestFile(relPath: string, code: string): void;
   runTest(sha: string, testFile: string, opts: RunTestOptions): Promise<EvidenceRun>;
+  /** The whole test suite once, on whatever is checked out. */
+  runSuite(timeoutMs?: number): Promise<SuiteResult>;
 }
 
 export function hashLockfile(content: string): string {
@@ -94,6 +99,8 @@ export function createSandbox(options: SandboxOptions): Sandbox {
 
   async function checkout(sha: string): Promise<void> {
     await ensureClone();
+    const have = await run("git", ["cat-file", "-e", `${sha}^{commit}`], { cwd: dir, timeoutMs: 30_000 });
+    if (have.code !== 0) await git(["fetch", "origin"]); // new commits arrive after the Clerk syncs the target
     await git(["checkout", "--force", "--detach", sha]);
     await git(["clean", "-fdx", "-e", "node_modules"]);
     await installIfNeeded();
@@ -127,5 +134,22 @@ export function createSandbox(options: SandboxOptions): Sandbox {
     return summarize(sha, opts.variant, outcomes, Date.now() - started);
   }
 
-  return { ensureClone, checkout, writeTestFile, runTest };
+  async function runSuite(timeoutMs = 600_000): Promise<SuiteResult> {
+    const entry = path.join(dir, "node_modules", "vitest", "vitest.mjs");
+    const tmp = mkdtempSync(path.join(tmpdir(), "nc-suite-"));
+    try {
+      const outFile = path.join(tmp, "suite.json");
+      const r = await run(process.execPath, [entry, ...buildSuiteArgs(outFile)], {
+        cwd: dir,
+        env: buildTestEnv("default", process.env),
+        timeoutMs,
+      });
+      const report = existsSync(outFile) ? readFileSync(outFile, "utf8") : undefined;
+      return classifySuite({ timedOut: r.timedOut, report });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  return { ensureClone, checkout, writeTestFile, runTest, runSuite };
 }

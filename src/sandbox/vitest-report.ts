@@ -14,14 +14,21 @@ export function buildVitestArgs(testFile: string, variant: Variant, outputFile: 
   return args;
 }
 
+/** Arguments for the full suite (no file filter). */
+export function buildSuiteArgs(outputFile: string): string[] {
+  return ["run", "--reporter=json", `--outputFile=${outputFile}`, "--coverage.enabled=false"];
+}
+
 export function buildTestEnv(variant: Variant, base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return { ...base, TZ: variant === "tz" ? "Asia/Kolkata" : "UTC", CI: "1", FORCE_COLOR: "0" };
 }
 
 interface AssertionResult {
   status?: string;
+  fullName?: string;
 }
 interface FileResult {
+  name?: string;
   status?: string;
   message?: string;
   assertionResults?: AssertionResult[];
@@ -62,6 +69,36 @@ export function classifyRun(input: { timedOut: boolean; report: string | undefin
   if (loadFailure) return "error";
   if (failed > 0) return "fail";
   return passed > 0 ? "pass" : "error";
+}
+
+export interface SuiteResult {
+  /** The suite ran to the end (a report was produced and tests ran). */
+  completed: boolean;
+  total: number;
+  /** "file :: full test name" of every failed test, plus files that failed to load. */
+  failed: string[];
+}
+
+export function classifySuite(input: { timedOut: boolean; report: string | undefined }): SuiteResult {
+  const none: SuiteResult = { completed: false, total: 0, failed: [] };
+  if (input.timedOut || input.report === undefined) return none;
+  const json = parseReport(input.report);
+  if (!json) return none;
+  const failed: string[] = [];
+  for (const f of json.testResults ?? []) {
+    const file = f.name ?? "?";
+    const cases = f.assertionResults ?? [];
+    if (f.status === "failed" && cases.length === 0) failed.push(`${file} :: <failed to load>`);
+    for (const a of cases) if (a.status === "failed") failed.push(`${file} :: ${a.fullName ?? "?"}`);
+  }
+  return { completed: (json.numTotalTests ?? 0) > 0, total: json.numTotalTests ?? 0, failed: failed.sort() };
+}
+
+/** Failures present after the change but not before it. Paths are normalised so Windows and POSIX agree. */
+export function newFailures(before: readonly string[], after: readonly string[]): string[] {
+  const norm = (s: string) => s.replaceAll("\\", "/").replace(/^.*?\/(?=test\/|src\/)/, "");
+  const known = new Set(before.map(norm));
+  return after.filter((f) => !known.has(norm(f)));
 }
 
 export function summarize(

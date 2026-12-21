@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildSuiteArgs,
+  classifySuite,
+  newFailures,
   buildTestEnv,
   buildVitestArgs,
   classifyRun,
@@ -8,6 +11,34 @@ import {
 } from "./vitest-report.ts";
 
 const report = (o: object) => JSON.stringify(o);
+
+describe("suite helpers", () => {
+  it("builds suite args without a file filter", () => {
+    expect(buildSuiteArgs("o.json")).toEqual(["run", "--reporter=json", "--outputFile=o.json", "--coverage.enabled=false"]);
+  });
+  it("collects failed tests and load failures, sorted", () => {
+    const r = report({
+      numTotalTests: 3,
+      testResults: [
+        { name: "/x/test/b.test.ts", status: "failed", assertionResults: [{ status: "failed", fullName: "b one" }, { status: "passed", fullName: "b two" }] },
+        { name: "/x/test/a.test.ts", status: "failed", assertionResults: [] },
+      ],
+    });
+    expect(classifySuite({ timedOut: false, report: r })).toEqual({
+      completed: true,
+      total: 3,
+      failed: ["/x/test/a.test.ts :: <failed to load>", "/x/test/b.test.ts :: b one"],
+    });
+  });
+  it("is not completed on timeout, missing or bad reports", () => {
+    for (const input of [{ timedOut: true, report: "{}" }, { timedOut: false, report: undefined }, { timedOut: false, report: "nope" }]) {
+      expect(classifySuite(input).completed).toBe(false);
+    }
+  });
+  it("finds only new failures, ignoring path style differences", () => {
+    expect(newFailures(["C:\\w\\test\\a.test.ts :: x"], ["/w/test/a.test.ts :: x", "/w/test/b.test.ts :: y"])).toEqual(["/w/test/b.test.ts :: y"]);
+  });
+});
 
 describe("classifyRun", () => {
   it("passes when tests ran and none failed", () => {
