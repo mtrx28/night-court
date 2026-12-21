@@ -18,3 +18,15 @@
 ## Fixtures
 `fixtures/commits.json` holds two real upstream commits: `bb28104` (fix(response): close iterators when
 serialization fails) and `6ba6005` (fix(validate): preserve custom validation error details).
+
+## Headless Tirion (verified 2026-12-21)
+Command (run from `workspace/target`):
+`tirion --prompt "say hi" --format result-json --prompt-permission-mode fail-on-ask --timeout 60`
+- Flags `--prompt`, `--format result-json`, `--prompt-permission-mode`, `--timeout` all accepted per `tirion --help`.
+- Exit code 0, finished in 7s, about $0.09 (22k input tokens, mostly cache write).
+- stdout is a single JSON object; stderr carries human lines (`tirion: session ...`, `tirion: completed in ...`), so keep them separate.
+- Top-level keys: `schema_version` (1), `session_id`, `outcome.status` ("completed"), `exit_code`,
+  `exit_classification` ("success"), `turn_ids`, `final_text`, `stop_reason`, `tools{calls,successes,errors,denials}`,
+  `permissions{mode,auto_approved,denied}`, `usage{turn,session}` (each has `estimated_usd_micros`, token counts),
+  `provider`, `configured_model`, `effective_model`, `model_steps`, `sandbox_degraded`, `approval_bypass`.
+- Cost = `usage.session.estimated_usd_micros / 1e6`; session id = `session_id`.
