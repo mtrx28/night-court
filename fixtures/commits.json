@@ -1,24 +1,40 @@
 [
   {
     "repo": "target",
-    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "parentSha": "0000000000000000000000000000000000000001",
-    "author": "placeholder",
-    "message": "PLACEHOLDER: replace with a real commit from the target fork",
-    "filesChanged": ["src/parser.ts"],
-    "additions": 40,
-    "deletions": 12,
-    "mergedAt": "2026-12-21T10:00:00.000Z"
+    "sha": "bb281043873c6e4ab345c6dc9d19f8e18c6ffd24",
+    "parentSha": "c31bf44547afc48d9857d51736af3d78d5729b61",
+    "author": "Akinfenwa Obaseyi",
+    "message": "fix(response): close iterators when serialization fails (#1738)",
+    "filesChanged": [
+      "src/utils/response.ts",
+      "test/unit/iterable.test.ts"
+    ],
+    "additions": 38,
+    "deletions": 9,
+    "mergedAt": "2026-12-18T23:09:20.000Z"
   },
   {
     "repo": "target",
-    "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "parentSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "author": "placeholder",
-    "message": "PLACEHOLDER: replace with a real commit from the target fork",
-    "filesChanged": ["src/format.ts", "README.md"],
-    "additions": 8,
-    "deletions": 3,
-    "mergedAt": "2026-12-21T11:00:00.000Z"
+    "sha": "6ba6005f3abd1e9202d11c8e0730e014fe82fb63",
+    "parentSha": "3d0a43c09327ae8bd3f289b8e23d642c411efefc",
+    "author": "Sandro Circi",
+    "message": "fix(validate): preserve custom validation error details and log unhandled errors once (#1731)\n\n* fix(validate): preserve custom validation error details\n\n- keep `data`, `body` and `headers` returned by `onError` instead of\nreplacing `data` with the default issues (#1728)\n- honor deprecated `statusCode`/`statusMessage` returned by `onError`\n- don't let a schema result override the request `_source`\n- type `onError` for function validators with the `FailureResult` it\nalready receives\n- log an unhandled error once when the app `onError` hook returns\nnothing, and render the same error instance the hook received\n\nCo-authored-by: Sandro Circi <sandro.circi@digitoolmedia.com>\n\n* fix: address review findings\n\n- treat an Error returned by onError like a thrown error, as on main\n(no data, body or statusCode forwarded)\n- render the original value when the app onError hook returns nothing,\nas on main; only skip the duplicate log\n- docs: a thrown error keeps its status, statusText and headers\n- test thrown status/headers and a returned Error\n\n* docs(validate): clarify onError data/body and use field paths in example\n\n---------\n\nCo-authored-by: Pooya Parsa <pooya@pi0.io>",
+    "filesChanged": [
+      "docs/4.examples/validate-data.md",
+      "src/response.ts",
+      "src/utils/body.ts",
+      "src/utils/cookie.ts",
+      "src/utils/internal/validate.ts",
+      "src/utils/request.ts",
+      "src/utils/route.ts",
+      "test/errors.test.ts",
+      "test/handler.test.ts",
+      "test/route.test.ts",
+      "test/unit/types.test-d.ts",
+      "test/validate.test.ts"
+    ],
+    "additions": 275,
+    "deletions": 39,
+    "mergedAt": "2026-12-18T23:15:15.000Z"
   }
 ]
