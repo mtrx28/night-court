@@ -5,6 +5,7 @@ import {
   buildSummary,
   caseStepId,
   describeResume,
+  emptyCaseResult,
   freezeDocket,
   newState,
   parseStepId,
@@ -146,5 +147,18 @@ describe("buildSummary", () => {
       proven: 0,
       fixed: 0,
     });
+  });
+
+  it("shows a provider failure while prosecuting as mistrial-env, not as silence", () => {
+    const a = { caseId: "target:a" } as Case;
+    const b = { caseId: "target:b" } as Case;
+    const state = newState("n", "t", 5);
+    state.cases = [a, b];
+    state.results[a.caseId] = { ...emptyCaseResult(), prosecutionFailure: "provider-error" };
+    state.results[b.caseId] = { ...emptyCaseResult(), prosecutionFailure: "invalid-json" };
+    const s = buildSummary(state, "e");
+    expect(s.entries[0]!.mistrial?.verdict).toBe("mistrial-env");
+    expect(s.entries[1]!.mistrial).toBeUndefined();
+    expect(s.funnel.mistrials).toBe(1);
   });
 });

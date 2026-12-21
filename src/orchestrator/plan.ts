@@ -9,6 +9,7 @@ import type {
   Judgement,
   NightSummary,
   PrRecord,
+  ProsecuteFailure,
 } from "../contracts/types.ts";
 
 export const SETUP_STEPS = ["clerk", "ranker"] as const;
@@ -30,6 +31,8 @@ export interface CaseResult {
   judgements: Judgement[];
   fixes: FixResult[];
   prs: PrRecord[];
+  /** Why prosecution produced no charges, when it failed rather than found nothing. */
+  prosecutionFailure?: ProsecuteFailure;
 }
 
 /** Outer driver state, checkpointed to disk after every step. */
@@ -116,7 +119,14 @@ export function buildSummary(state: NightState, endedAt: IsoTime): NightSummary 
   const funnel = { filed: 0, assessorRejected: 0, dismissed: 0, mistrials: 0, proven: 0, fixed: 0 };
   for (const c of state.cases ?? []) {
     const r = state.results[c.caseId] ?? emptyCaseResult();
-    if (r.charges.length === 0) entries.push({ case: c });
+    if (r.charges.length === 0) {
+      const entry: DocketEntry = { case: c };
+      if (r.prosecutionFailure === "provider-error") {
+        entry.mistrial = { verdict: "mistrial-env", note: "provider error while prosecuting (retries exhausted)" };
+        funnel.mistrials++;
+      }
+      entries.push(entry);
+    }
     for (const charge of r.charges) {
       const entry: DocketEntry = { case: c, charge };
       const assessor = r.assessments.find((a) => a.chargeId === charge.chargeId);

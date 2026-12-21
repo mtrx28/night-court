@@ -96,6 +96,9 @@ export interface Judgement {
   notes: string[];
 }
 
+/** Why the Prosecutor returned no charges for a reason other than "found nothing". */
+export type ProsecuteFailure = "provider-error" | "invalid-json";
+
 export type GateStatus = "OK" | "ERROR" | "PENDING" | "NONE";
 
 export interface FixResult {
@@ -127,6 +130,8 @@ export interface DocketEntry {
   pr?: PrRecord;
   question?: string; // for intent-unclear verdicts
   suppressedByPrecedent?: string;
+  /** Set when the case could not be tried (e.g. provider failure while prosecuting). */
+  mistrial?: { verdict: Verdict; note: string };
 }
 
 export interface NightSummary {

@@ -9,6 +9,7 @@ import type {
   Judgement,
   NightSummary,
   PrRecord,
+  ProsecuteFailure,
   SonarLead,
 } from "./types.ts";
 
@@ -21,7 +22,13 @@ export interface EvidenceEngine {
   ): Promise<GateStatus>;
   prosecute(
     c: Case,
-    opts: { maxCharges: number; model: string; budgetUsd: number },
+    opts: {
+      maxCharges: number;
+      model: string;
+      budgetUsd: number;
+      /** Called when no charges came back because of a failure; provider-error becomes mistrial-env. */
+      onFailure?: (f: ProsecuteFailure) => void;
+    },
   ): Promise<Charge[]>;
   assess(ch: Charge, c: Case): Promise<AssessorResult>;
   judge(ch: Charge, c: Case): Promise<Judgement>; // deterministic, no LLM

@@ -65,7 +65,7 @@ function renderDocketStub(s: NightSummary): string {
       `${f.mistrials} mistrials, ${f.proven} proven, ${f.fixed} fixed. Cost $${s.costUsd.toFixed(2)}.`,
     `Resumes: ${s.resumes.length}${s.untouched ? " (untouched)" : ""}`,
     "",
-    ...s.entries.map((e) => `- ${e.case.caseId}: ${e.judgement?.verdict ?? "no charge"}${e.pr ? ` PR #${e.pr.number}` : ""}`),
+    ...s.entries.map((e) => `- ${e.case.caseId}: ${e.judgement?.verdict ?? e.mistrial?.verdict ?? "no charge"}${e.pr ? ` PR #${e.pr.number}` : ""}`),
     "",
   ].join("\n");
 }
@@ -154,7 +154,18 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
     const ids = { caseId: c.caseId };
     switch (stage) {
       case "prosecutor": {
-        r.charges = await engine.prosecute(c, { maxCharges, model: models.prosecutor, budgetUsd: c.budgetUsd });
+        delete r.prosecutionFailure;
+        r.charges = await engine.prosecute(c, {
+          maxCharges,
+          model: models.prosecutor,
+          budgetUsd: c.budgetUsd,
+          onFailure: (f) => {
+            r.prosecutionFailure = f;
+          },
+        });
+        if (r.prosecutionFailure) {
+          logger.log("error", stage, stepId, `prosecution failed: ${r.prosecutionFailure}`, ids);
+        }
         st.spentUsd += r.charges.reduce((sum, ch) => sum + ch.costUsd, 0);
         logger.log("info", stage, stepId, "charges filed", { ...ids, data: { n: r.charges.length } });
         return;
