@@ -1,0 +1,24 @@
+[
+  {
+    "repo": "target",
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "parentSha": "0000000000000000000000000000000000000001",
+    "author": "placeholder",
+    "message": "PLACEHOLDER: replace with a real commit from the target fork",
+    "filesChanged": ["src/parser.ts"],
+    "additions": 40,
+    "deletions": 12,
+    "mergedAt": "2026-12-21T10:00:00.000Z"
+  },
+  {
+    "repo": "target",
+    "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "parentSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "author": "placeholder",
+    "message": "PLACEHOLDER: replace with a real commit from the target fork",
+    "filesChanged": ["src/format.ts", "README.md"],
+    "additions": 8,
+    "deletions": 3,
+    "mergedAt": "2026-12-21T11:00:00.000Z"
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "chargeId": "0123456789ab",
+  "status": "fixed",
+  "branch": "night-court/0123456789ab",
+  "diffStat": "1 file changed, 3 insertions(+), 1 deletion(-)",
+  "suitePasses": true,
+  "newTestPasses": true,
+  "gate": "OK",
+  "model": "stub-model-b",
+  "costUsd": 0.05
+}

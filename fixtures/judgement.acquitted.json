@@ -1,0 +1,7 @@
+{
+  "chargeId": "0123456789ab",
+  "verdict": "acquitted",
+  "onParent": [{ "sha": "0000000000000000000000000000000000000001", "variant": "default", "runs": 5, "passes": 5, "fails": 0, "errors": 0, "durationMs": 1000 }],
+  "onMerge": [{ "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "variant": "default", "runs": 5, "passes": 5, "fails": 0, "errors": 0, "durationMs": 1000 }],
+  "notes": ["PLACEHOLDER fixture"]
+}

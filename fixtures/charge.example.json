@@ -1,0 +1,11 @@
+{
+  "chargeId": "0123456789ab",
+  "caseId": "target:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "kind": "regression",
+  "claim": "PLACEHOLDER: parse('') throws; parent returned []",
+  "oracle": { "source": "parent", "ref": "0000000000000000000000000000000000000001" },
+  "testPath": "test/night-court/parse-empty.test.ts",
+  "testCode": "// placeholder",
+  "model": "stub-model-a",
+  "costUsd": 0.01
+}
