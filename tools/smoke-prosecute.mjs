@@ -1,7 +1,7 @@
 // Live smoke test: prosecute -> assess -> judge on ONE real upstream commit that changed src/.
 // Usage: node tools/smoke-prosecute.mjs [sha]   (needs workspace/target, Node 22.18 on PATH, live Tirion access)
 // Reads NC_MODEL_PROSECUTOR from .env inside this process; never prints secrets.
-import { execFileSync } from "node:child_process";
+import { exec } from "../src/sandbox/exec.ts";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { createSandbox } from "../src/sandbox/sandbox.ts";
@@ -14,12 +14,18 @@ if (existsSync(".env")) process.loadEnvFile(".env");
 const SHA = process.argv[2] ?? "c31bf44547afc48d9857d51736af3d78d5729b61";
 const ws = path.resolve("workspace");
 const target = path.join(ws, "target");
-const git = (...args) => execFileSync("git", ["-C", target, ...args], { encoding: "utf8" }).trim();
+if (!/^[0-9a-f]{7,40}$/.test(SHA)) throw new Error(`not a commit sha: ${SHA}`);
+// spawn through the shared exec helper: no shell, fixed argument vector
+const git = async (...args) => {
+  const r = await exec("git", ["-C", target, ...args], { cwd: ws, timeoutMs: 60_000 });
+  if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr.trim()}`);
+  return r.stdout.trim();
+};
 
-const [sha, parentSha, author, mergedAt] = git("show", "-s", "--format=%H%n%P%n%an%n%aI", SHA).split("\n");
-const message = git("show", "-s", "--format=%B", SHA);
-const filesChanged = git("show", "--name-only", "--format=", SHA).split("\n").filter(Boolean);
-const [additions, deletions] = git("show", "--numstat", "--format=", SHA)
+const [sha, parentSha, author, mergedAt] = (await git("show", "-s", "--format=%H%n%P%n%an%n%aI", SHA)).split("\n");
+const message = await git("show", "-s", "--format=%B", SHA);
+const filesChanged = (await git("show", "--name-only", "--format=", SHA)).split("\n").filter(Boolean);
+const [additions, deletions] = (await git("show", "--numstat", "--format=", SHA))
   .split("\n")
   .filter(Boolean)
   .reduce(([a, d], l) => [a + (Number(l.split("\t")[0]) || 0), d + (Number(l.split("\t")[1]) || 0)], [0, 0]);
