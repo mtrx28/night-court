@@ -44,6 +44,6 @@ export interface EvidenceEngine {
 export interface Platform {
   collectCommits(sinceIso: IsoTime): Promise<CommitRef[]>; // syncs the fork first
   rankCases(commits: CommitRef[], leads: SonarLead[], totalBudgetUsd: number): Case[];
-  openPr(fix: FixResult, ch: Charge, c: Case): Promise<PrRecord>; // idempotent, fork-only, draft until gate OK
+  openPr(fix: FixResult, ch: Charge, c: Case, j?: Judgement): Promise<PrRecord>; // idempotent, fork-only, draft until gate OK
   writeDocket(s: NightSummary): Promise<string>; // returns path to docket.md
 }

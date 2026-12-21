@@ -29,6 +29,7 @@ function fake(results: Record<string, Partial<Record<EvidenceRun["variant"], num
         durationMs: 1,
       });
     },
+    runSuite: () => Promise.resolve({ completed: true, total: 0, failed: [] }),
   };
   return { sandbox, log };
 }

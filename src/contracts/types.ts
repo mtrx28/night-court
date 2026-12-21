@@ -94,6 +94,12 @@ export interface Judgement {
   onParent: EvidenceRun[];
   onMerge: EvidenceRun[];
   notes: string[];
+  /** One-line morning question, set with verdict intent-unclear. */
+  question?: string;
+  /** Model cost spent while judging (prosecutor retry, intent gate). */
+  costUsd?: number;
+  /** The charge as re-filed after a prosecutor retry; replaces the original in the case results. */
+  revisedCharge?: Charge;
 }
 
 /** Why the Prosecutor returned no charges for a reason other than "found nothing". */
@@ -112,6 +118,8 @@ export interface FixResult {
   model: string; // model B
   costUsd: number;
   tirionSessionId?: string;
+  /** Why no fix, or a remark worth showing in the docket. */
+  note?: string;
 }
 
 export interface PrRecord {
@@ -119,6 +127,8 @@ export interface PrRecord {
   number: number;
   url: string;
   draft: boolean;
+  /** SonarQube gate result the Bailiff observed on the PR. */
+  gate?: GateStatus;
 }
 
 export interface DocketEntry {

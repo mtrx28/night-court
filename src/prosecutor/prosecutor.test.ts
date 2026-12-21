@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Case } from "../contracts/types.ts";
+import type { Case, Charge } from "../contracts/types.ts";
 import type { ExecFn } from "../sandbox/exec.ts";
 import type { Sandbox } from "../sandbox/sandbox.ts";
 import type { TirionRequest, TirionResult } from "../tirion/tirion.ts";
@@ -237,5 +237,31 @@ describe("prosecute", () => {
     });
     expect(await prosecute(c, { model: "m", budgetUsd: 1, onFailure: (f) => fails.push(f) })).toEqual([]);
     expect(fails).toEqual([]);
+  });
+
+  it("retry re-files one test with the Judge feedback, keeping the chargeId", async () => {
+    const reqs: TirionRequest[] = [];
+    const replacement = JSON.stringify({ charges: [{ ...good, claim: "better claim", testCode: "NEW CODE" }, good] });
+    const prosecute = createProsecutor({
+      sandbox,
+      dir: ".",
+      exec,
+      tirion: (req) => (reqs.push(req), Promise.resolve(tr({ text: replacement, costUsd: 0.07 }))),
+    });
+    const prev = { chargeId: "keep", claim: "old", testPath: good.testPath, testCode: "OLD CODE" } as Charge;
+    const out = await prosecute.retry(prev, c, "your test passed on the merge commit", { model: "m" });
+    expect(out).toMatchObject({ chargeId: "keep", claim: "better claim", testCode: "NEW CODE", costUsd: 0.07 });
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0]!.prompt).toContain("OLD CODE");
+    expect(reqs[0]!.prompt).toContain("your test passed on the merge commit");
+    expect(reqs[0]).toMatchObject({ mode: "ask", role: "prosecutor" });
+  });
+
+  it("retry gives undefined when Tirion fails or answers nothing usable", async () => {
+    const prev = { chargeId: "keep", testPath: good.testPath, testCode: "x" } as Charge;
+    const failing = createProsecutor({ sandbox, dir: ".", exec, tirion: () => Promise.resolve(tr({ ok: false })) });
+    expect(await failing.retry(prev, c, "f", { model: "m" })).toBeUndefined();
+    const empty = createProsecutor({ sandbox, dir: ".", exec, tirion: () => Promise.resolve(tr({ text: '{"charges":[]}' })) });
+    expect(await empty.retry(prev, c, "f", { model: "m" })).toBeUndefined();
   });
 });

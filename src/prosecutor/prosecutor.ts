@@ -167,22 +167,52 @@ export function createProsecutor(deps: ProsecutorDeps) {
     return result;
   }
 
-  return async function prosecute(c: Case, opts: ProsecuteOptions): Promise<Charge[]> {
-    const maxCharges = opts.maxCharges ?? DEFAULT_MAX_CHARGES;
-    const fail = (f: ProsecuteFailure, msg: string, data?: unknown): Charge[] => {
-      log(f === "provider-error" ? "error" : "warn", msg, data);
-      opts.onFailure?.(f);
-      return [];
-    };
+  async function prepare(c: Case, maxCharges: number): Promise<string> {
     await deps.sandbox.checkout(c.commit.sha);
     const diff = truncateDiff(await git(["show", "--patch", "--stat", "--format=", c.commit.sha]));
-    const prompt = buildPrompt({
+    return buildPrompt({
       message: c.commit.message,
       diff,
       maxCharges,
       parentSha: c.commit.parentSha,
       testExcerpts: await gatherTests(c.commit.filesChanged),
     });
+  }
+
+  /** Re-file one charge after the Judge acquitted it, once, with the Judge's feedback. Keeps the chargeId. */
+  async function retry(prev: Charge, c: Case, feedback: string, opts: { model: string }): Promise<Charge | undefined> {
+    const prompt = await prepare(c, 1);
+    const r = await tirion({
+      prompt: `${prompt}\n\nYour previous test (${prev.testPath}):\n${prev.testCode}\n\nJudge feedback: ${feedback}\nWrite one replacement test that fixes this. Answer with the strict JSON object only.`,
+      cwd: deps.dir,
+      model: opts.model,
+      timeoutSec: deps.timeoutSec ?? 300,
+      role: "prosecutor",
+      mode: "ask",
+    });
+    if (!r.ok) {
+      log("warn", "prosecutor retry failed", { chargeId: prev.chargeId, reason: r.reason });
+      return undefined;
+    }
+    const parsed = parseCharges(r.text, c.commit.parentSha, 1);
+    const raw = parsed.ok ? parsed.charges[0] : undefined;
+    if (!raw) {
+      log("warn", "prosecutor retry gave no usable charge", { chargeId: prev.chargeId });
+      return undefined;
+    }
+    const revised: Charge = { ...prev, claim: raw.claim, testPath: raw.testPath, testCode: raw.testCode, costUsd: r.costUsd };
+    if (r.sessionId) revised.tirionSessionId = r.sessionId;
+    return revised;
+  }
+
+  async function prosecute(c: Case, opts: ProsecuteOptions): Promise<Charge[]> {
+    const maxCharges = opts.maxCharges ?? DEFAULT_MAX_CHARGES;
+    const fail = (f: ProsecuteFailure, msg: string, data?: unknown): Charge[] => {
+      log(f === "provider-error" ? "error" : "warn", msg, data);
+      opts.onFailure?.(f);
+      return [];
+    };
+    const prompt = await prepare(c, maxCharges);
 
     let spent = 0;
     let sessionId: string | undefined;
@@ -232,5 +262,7 @@ export function createProsecutor(deps: ProsecutorDeps) {
       if (sessionId) charge.tirionSessionId = sessionId;
       return charge;
     });
-  };
+  }
+
+  return Object.assign(prosecute, { retry });
 }
