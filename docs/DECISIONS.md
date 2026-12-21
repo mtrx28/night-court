@@ -48,6 +48,11 @@ Rules:
 | Date | Rule | File | What changed |
 | --- | --- | --- | --- |
 | 2026-12-22 | typescript:S4036 ("PATH" must only contain fixed, unwriteable directories; new-code vulnerability, Security Rating B) | src/sandbox/exec.ts:23 | `killTree` ran `spawnSync("taskkill")` via PATH lookup. It now uses the absolute `%SystemRoot%\System32\taskkill.exe` (`taskkillPath`, unit-tested). No suppression or exclusion. |
+| 2026-12-22 | typescript:S5850 (regex operator precedence) | src/clerk/clerk.ts:18 | Grouped the alternation in `DOC_FILE`/`CI_FILE` explicitly; same matches, covered by `isDocsOrCiOnly` tests. |
+| 2026-12-22 | typescript:S2871 (sort without compare function) | src/sandbox/vitest-report.ts:94 | `failed.sort((a, b) => a.localeCompare(b))`; covered by `classifySuite` test. |
+| 2026-12-22 | typescript:S8786 (super-linear regex) | src/assessor/assessor.ts:13 | `stripComments` rewritten as a linear scan (`indexOf`), exported, with unit and pathological-input tests. |
+| 2026-12-22 | typescript:S8786 (super-linear regex) | src/prosecutor/prosecutor.ts:77 | Fence extraction is now `fencedBlock` (`indexOf`), unit-tested. |
+| 2026-12-22 | javascript:S4036 + jssecurity:S8705 (PATH lookup, argument injection) | tools/smoke-prosecute.mjs:17 | Dropped `execFileSync("git")`; uses the shared no-shell `exec` helper and validates the sha argument as hex. |
 
 ## tools/ vs scripts/
 `tools/` = live harnesses (pull-the-plug, smoke-*), analysed by Sonar but excluded from coverage (`sonar.coverage.exclusions`). `scripts/` holds unit-tested CLIs.

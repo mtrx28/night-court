@@ -15,8 +15,8 @@ export function backlogSince(now: Date, days: number): IsoTime {
   return new Date(now.getTime() - days * 24 * 3600 * 1000).toISOString();
 }
 
-const DOC_FILE = /(^|\/)(docs?\/|LICENSE|CHANGELOG)|\.(md|mdx|txt|rst)$/i;
-const CI_FILE = /^(\.github\/|\.gitlab-ci|\.circleci\/|azure-pipelines|\.travis|Jenkinsfile)/i;
+const DOC_FILE = /(?:(?:^|\/)(?:docs?\/|LICENSE|CHANGELOG)|\.(?:md|mdx|txt|rst)$)/i;
+const CI_FILE = /^(?:\.github\/|\.gitlab-ci|\.circleci\/|azure-pipelines|\.travis|Jenkinsfile)/i;
 
 /** True when every changed file is documentation or CI configuration. An empty change set counts too. */
 export function isDocsOrCiOnly(files: readonly string[]): boolean {

@@ -91,7 +91,7 @@ export function classifySuite(input: { timedOut: boolean; report: string | undef
     if (f.status === "failed" && cases.length === 0) failed.push(`${file} :: <failed to load>`);
     for (const a of cases) if (a.status === "failed") failed.push(`${file} :: ${a.fullName ?? "?"}`);
   }
-  return { completed: (json.numTotalTests ?? 0) > 0, total: json.numTotalTests ?? 0, failed: failed.sort() };
+  return { completed: (json.numTotalTests ?? 0) > 0, total: json.numTotalTests ?? 0, failed: failed.sort((a, b) => a.localeCompare(b)) };
 }
 
 /** Failures present after the change but not before it. Paths are normalised so Windows and POSIX agree. */
