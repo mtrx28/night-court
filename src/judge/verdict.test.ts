@@ -42,7 +42,7 @@ const table: [string, [S, S, S], [S, S, S], Verdict][] = [
   ["no parent runs", ["-", "-", "-"], ["F", "F", "-"], "mistrial-env"],
   ["no merge runs", ["P", "P", "-"], ["-", "-", "-"], "mistrial-env"],
   ["merge default fail, no shuffled", ["P", "P", "-"], ["F", "-", "-"], "mistrial-env"],
-  ["fails on parent", ["F", "-", "-"], ["F", "-", "-"], "dismissed-assessor"],
+  ["fails on parent", ["F", "-", "-"], ["F", "-", "-"], "dismissed-oracle"],
 ];
 
 describe("decideVerdict", () => {

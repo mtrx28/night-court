@@ -85,6 +85,7 @@ export type Verdict =
   | "intent-unclear"        // behaviour changed; no oracle says it was intended → yes/no question
   | "acquitted"             // test passes on the merge → becomes a hardening test
   | "dismissed-assessor"
+  | "dismissed-oracle"    // optional: test does not pass cleanly on the parent, so no oracle
   | "mistrial-flaky"
   | "mistrial-env"
   | "mistrial-budget";

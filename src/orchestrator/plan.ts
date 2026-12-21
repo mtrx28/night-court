@@ -131,7 +131,7 @@ export function buildSummary(state: NightState, endedAt: IsoTime): NightSummary 
       funnel.filed++;
       if (assessor && !assessor.accepted) funnel.assessorRejected++;
       if (judgement) {
-        if (judgement.verdict === "acquitted" || judgement.verdict === "dismissed-assessor") funnel.dismissed++;
+        if (judgement.verdict === "acquitted" || judgement.verdict === "dismissed-assessor" || judgement.verdict === "dismissed-oracle") funnel.dismissed++;
         else if (judgement.verdict.startsWith("mistrial")) funnel.mistrials++;
         else if (judgement.verdict === "convicted") funnel.proven++;
       }

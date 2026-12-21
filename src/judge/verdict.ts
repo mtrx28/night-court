@@ -54,7 +54,7 @@ export function decideVerdict(onParent: EvidenceRun[], onMerge: EvidenceRun[]): 
     return { verdict: "mistrial-flaky", notes: ["mixed pass/fail results within a variant"] };
   }
   if (parent.default === "fail") {
-    return { verdict: "dismissed-assessor", notes: ["test fails on the parent: no oracle"] };
+    return { verdict: "dismissed-oracle", notes: ["test fails on the parent: no oracle"] };
   }
   // Any later parent variant that disagrees with the default parent is order/TZ dependence.
   for (const v of ["shuffled", "tz"] as const) {
