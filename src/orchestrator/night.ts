@@ -1,7 +1,7 @@
 // Night Court shift: Omega workflow over deterministic steps, durable via checkpoints plus a state file.
 // WORK steps are re-runnable (no journal). EFFECT steps (bailiff, docket) go through runEffect.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   AgentWorkflowRunner,
@@ -64,6 +64,11 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
 
   const nightId = env["NC_NIGHT_ID"] ?? now().toISOString().slice(0, 10);
   const runsDir = env["NC_RUNS_DIR"] ?? "runs";
+  // Replayed historical commits must never land in runs/ (AGENTS.md rule 4).
+  const evalMode = Boolean(env["NC_EVAL_SHAS"]?.trim());
+  if (evalMode && resolve(runsDir) === resolve("runs")) {
+    throw new Error("NC_EVAL_SHAS is set: set NC_RUNS_DIR to eval/runs (never runs/)");
+  }
   const dir = join(runsDir, nightId);
   const stateFile = join(dir, "state.json");
   const stepDelayMs = Number(env["NC_STEP_DELAY_MS"] ?? 0);
@@ -249,7 +254,7 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
   }
 
   async function reporter(stepId: string): Promise<void> {
-    const summary = buildSummary(st, isoNow());
+    const summary = { ...buildSummary(st, isoNow()), ...(evalMode ? { evalMode: true } : {}) };
     const docketFile = join(dir, "docket.md");
     const out = await runEffect<string>(
       `docket:${nightId}`,

@@ -72,3 +72,13 @@ Live call: `tirion --prompt "say hi" --format result-json --prompt-permission-mo
 - Bailiff pushes `night-court/<id>:refs/heads/<name>` to `fork` (never force; `-2`, `-3` ... when the name holds another commit), refuses any repo but mtrx28/h3, polls the gate every 30 s for up to 10 min. A non-OK gate or a timeout leaves the PR draft and downgrades the fix to `no-gated-fix`.
 - Clerk lists commits from `upstream/main` first-parent (merging upstream into fork main hides them from the fork's own first-parent chain). Shift loop env: `NC_SHIFT_HOURS` (default 7; 0 when `NC_STUBS=1`), `NC_QUIET_SLEEP_MS` (default 30 min), `NC_BACKLOG_DAYS` (default 21).
 - Not done yet: `createWiring` still supports only `NC_STUBS=1`; the real modules are unit-tested with injected deps but not wired. `.env.example` does not yet list the new NC_SHIFT_HOURS, NC_BACKLOG_DAYS, NC_QUIET_SLEEP_MS.
+
+## Eval cases
+Eval cases are historical replays, never live shifts. `NC_EVAL_SHAS=<sha,...>` makes the Clerk use exactly those commits; the docket is marked "EVAL MODE (historical replay)" and the run must use `NC_RUNS_DIR=eval/runs` (the orchestrator refuses `runs/`).
+
+**Eval 1 (unjs/h3, `onError` hook silently skipped)**
+- B (introduced the bug): `2d6a10a` "fix(response): normalize values thrown from the onError hook" (2026-08-19). It replaced `.then(() => onError(error, event)).catch((error) => error)` with `.catch(toError)` and so dropped the `onError(...)` call itself. Its own new test only covered values thrown from the hook, so the missing call went unnoticed.
+- F (fixed it): `f176b35` "fix(response): call the `onError` hook again" (same day, +1 line restoring `.then(() => onError(error, event))`).
+- How found: `git log --grep` for "again|restore|regress" on upstream/main, then `git log -S"onError(error, event)" -- src/response.ts` showed the call vanishing in B and returning in F.
+- Caveat: B has a `fix:` type, so the deterministic intent candidate is "intended". The intent gate will most likely return `intent-unclear` (a morning question) rather than send it to the Defense, unless the model says `intended:false` AND that does not contradict the candidate (it does, so: unclear). The run still exercises Prosecutor, Assessor, Judge and the gate. Expect no Defense/PR from this case unless the gate rules otherwise.
+- Rejected: `e3eed7e` (lazy handler load). Its bug (a cached pending promise) already existed before the refactor `153f268d`, which preserved it; `fb2a994` (proxy content-length) is an old stripping behaviour, not a regression.

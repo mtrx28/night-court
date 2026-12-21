@@ -160,4 +160,6 @@ export interface NightSummary {
     fixed: number;
   };
   costUsd: number;
+  /** True when the cases were replayed historical commits (NC_EVAL_SHAS), not a live shift. */
+  evalMode?: boolean;
 }

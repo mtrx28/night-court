@@ -17,6 +17,18 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return { NC_STUBS: "1", NC_RUNS_DIR: d, NC_NIGHT_ID: "test-night", ...extra };
 }
 
+describe("eval mode", () => {
+  it("refuses to write into runs/", async () => {
+    await expect(runNight({ env: { NC_STUBS: "1", NC_EVAL_SHAS: "abc1234", NC_NIGHT_ID: "x" } })).rejects.toThrow(/never runs\//);
+  });
+  it("marks the docket and summary as EVAL MODE", async () => {
+    const e = env({ NC_EVAL_SHAS: "abc1234" });
+    const state = await runNight({ env: e });
+    expect(readFileSync(state.docketPath!, "utf8")).toContain("EVAL MODE (historical replay)");
+    expect(JSON.parse(readFileSync(join(state.docketPath!, "..", "summary.json"), "utf8")).evalMode).toBe(true);
+  });
+});
+
 describe("shift loop", () => {
   it("stays on shift, appends new upstream commits as new cases and logs quiet cycles", async () => {
     let t = Date.parse("2026-12-22T00:00:00Z");

@@ -3,6 +3,7 @@ import path from "node:path";
 import type { DocketEntry, EvidenceRun, NightSummary } from "../contracts/types.ts";
 
 export const MAX_SHOWN = 3;
+export const EVAL_LABEL = "EVAL MODE (historical replay)";
 
 const DAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
@@ -99,27 +100,30 @@ export function renderDocket(s: NightSummary): string {
   const session = `${hhmm(s.startedAt)} → ${hhmm(s.endedAt)} UTC (${formatDuration(s.startedAt, s.endedAt)}, ${
     s.untouched ? "untouched" : plural(s.resumes.length, "resume")
   })`;
+  const tag = s.evalMode ? `[${EVAL_LABEL}] ` : "";
+  const tagged = (items: string[][]): string[][] => items.map((it) => (tag && it[0] !== undefined ? [it[0].replace(/^ {2}/, `  ${tag}`), ...it.slice(1)] : it));
   const lines: string[] = [
+    ...(s.evalMode ? [`*** ${EVAL_LABEL}: replayed past commits, not a live shift ***`, ""] : []),
     `⚖️  NIGHT COURT — DOCKET FOR ${formatDay(s.endedAt)}        Session: ${session}`,
     "",
     "THE VERDICT IN ONE BREATH",
     `  ${plural(merges, "merge")} tried · ${plural(k.fixed.length, "bug")} proven & fixed · ${plural(k.questions.length, "question")} for you · ${plural(k.needsYou.length, "case")} needs you`,
     "",
   ];
-  lines.push(...section("⚖️ CONVICTED & FIXED (PRs waiting, all SonarQube-green)", k.fixed.map(fixedLines), k.fixed.length, "None tonight."));
+  lines.push(...section("⚖️ CONVICTED & FIXED (PRs waiting, all SonarQube-green)", tagged(k.fixed.map(fixedLines)), k.fixed.length, "None tonight."));
   lines.push(
     ...section(
       "❓ QUESTIONS FOR YOU (yes/no)",
-      k.questions.map((e) => [`  ${e.question ?? e.judgement?.question ?? `${short(e.case.commit.sha)}: ${e.charge?.claim ?? "?"}. Intended?`}`]),
+      tagged(k.questions.map((e) => [`  ${e.question ?? e.judgement?.question ?? `${short(e.case.commit.sha)}: ${e.charge?.claim ?? "?"}. Intended?`}`])),
       k.questions.length,
       "None tonight.",
     ),
   );
-  lines.push(...section("🔴 NEEDS YOU (max 3 shown)", k.needsYou.map(needsLines), k.needsYou.length));
+  lines.push(...section("🔴 NEEDS YOU (max 3 shown)", tagged(k.needsYou.map(needsLines)), k.needsYou.length));
   lines.push(
     ...section(
       "🟡 MISTRIALS (honesty section)",
-      k.mistrials.map(mistrialLines),
+      tagged(k.mistrials.map(mistrialLines)),
       k.mistrials.length,
       "No mistrials. (That is not the same as no flaky tests; only those that reached the Judge are counted.)",
     ),

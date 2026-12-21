@@ -4,7 +4,7 @@ import path from "node:path";
 import { FileOmegaDurableTaskJournalStore } from "@future-agi/omega-core";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExecFn } from "../sandbox/exec.ts";
-import { backlogSince, createClerk, isDocsOrCiOnly, parseLog } from "./clerk.ts";
+import { backlogSince, createClerk, isDocsOrCiOnly, parseEvalShas, parseLog } from "./clerk.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -56,6 +56,7 @@ interface World {
   remoteHead?: string;
   origin?: string;
   log?: string;
+  evalShas?: string[];
 }
 
 function setup(w: World = {}) {
@@ -76,9 +77,26 @@ function setup(w: World = {}) {
     if (line.startsWith("log")) return r(w.log ?? LOG);
     return r();
   };
-  const clerk = createClerk({ dir: d, effects: { store, taskId: "t" }, exec, log: (_l, m) => logs.push(m) });
+  const clerk = createClerk({ dir: d, effects: { store, taskId: "t" }, exec, log: (_l, m) => logs.push(m), ...(w.evalShas ? { evalShas: w.evalShas } : {}) });
   return { clerk, calls, logs };
 }
+
+describe("eval mode", () => {
+  it("uses exactly the given shas: no sync, no push, hex-validated", async () => {
+    const { clerk, calls } = setup({ evalShas: ["abc1234", "def5678"] });
+    const commits = await clerk.collectCommits("2026-12-01T00:00:00Z");
+    expect(commits.map((c) => c.sha)).toEqual(["a1", "d1", "c1", "b1"]); // whatever git log returned; no date or docs filter
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("log --no-walk=unsorted");
+    expect(calls[0]).toContain("abc1234 def5678 --");
+    expect(calls.join()).not.toMatch(/merge|push|fetch/);
+  });
+  it("parses NC_EVAL_SHAS and rejects non-hex entries", () => {
+    expect(parseEvalShas(undefined)).toEqual([]);
+    expect(parseEvalShas("abc1234, def5678 0123456789abcdef")).toEqual(["abc1234", "def5678", "0123456789abcdef"]);
+    expect(() => parseEvalShas("--upload-pack=x")).toThrow(/hex id/);
+  });
+});
 
 describe("syncFork", () => {
   it("merges upstream (never resets) and pushes the merge to the fork through the journal", async () => {

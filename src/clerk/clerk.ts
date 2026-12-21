@@ -3,6 +3,7 @@ import { ALLOWED_REPO, remoteMatchesRepo } from "../bailiff/bailiff.ts";
 import type { CommitRef, IsoTime } from "../contracts/types.ts";
 import { runEffect, type EffectOptions } from "../orchestrator/effects.ts";
 import { exec as realExec, type ExecFn } from "../sandbox/exec.ts";
+import { assertHexId } from "../safety/sanitize.ts";
 
 export const DEFAULT_BACKLOG_DAYS = 21;
 
@@ -57,7 +58,16 @@ export function parseLog(out: string): CommitRef[] {
   return commits;
 }
 
+/** Parse NC_EVAL_SHAS (comma or space separated). Every entry must be a hex sha. */
+export function parseEvalShas(raw: string | undefined): string[] {
+  const list = (raw ?? "").split(/[\s,]+/).filter(Boolean);
+  for (const s of list) assertHexId(s, "NC_EVAL_SHAS entry");
+  return list;
+}
+
 export interface ClerkDeps {
+  /** Evaluation mode: use exactly these commits as the cases; no sync, no backlog. */
+  evalShas?: string[];
   /** The target clone (workspace/target): remotes `origin` = fork, `upstream` = the real project. */
   dir: string;
   effects: EffectOptions;
@@ -112,6 +122,12 @@ export function createClerk(deps: ClerkDeps) {
 
   /** Sync the fork, then list upstream commits since `sinceIso` (first-parent, no merges, no docs-only or CI-only). */
   async function collectCommits(sinceIso: IsoTime): Promise<CommitRef[]> {
+    if (deps.evalShas?.length) {
+      const shas = deps.evalShas.map((s) => assertHexId(s, "eval sha"));
+      const r = await git(["log", "--no-walk=unsorted", LOG_FORMAT, "--numstat", ...shas, "--"]);
+      if (r.code !== 0) throw new Error(`git log for eval shas failed: ${r.stderr.trim().slice(0, 300)}`);
+      return parseLog(r.stdout);
+    }
     await syncFork();
     const r = await git(["log", "upstream/main", "--first-parent", "--no-merges", "--reverse", `--since=${sinceIso}`, LOG_FORMAT, "--numstat"]);
     if (r.code !== 0) throw new Error(`git log failed: ${r.stderr.trim().slice(0, 300)}`);

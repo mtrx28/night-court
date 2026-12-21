@@ -103,6 +103,15 @@ describe("renderDocket", () => {
     expect(text).toContain("🟢 ACQUITTED: 1 charge");
   });
 
+  it("tags every entry and adds a banner in eval mode only", () => {
+    const text = renderDocket(summary(entries, { evalMode: true }));
+    expect(text.split("\n")[0]).toContain("EVAL MODE (historical replay)");
+    expect(text).toContain("[EVAL MODE (historical replay)] #12 src/f1.ts");
+    expect(text).toContain("[EVAL MODE (historical replay)] sha3000: claim 3. Intended?");
+    expect(text).toContain("[EVAL MODE (historical replay)] sha2000: claim 2");
+    expect(renderDocket(summary(entries))).not.toContain("EVAL MODE");
+  });
+
   it("shows at most 3 questions and counts the rest", () => {
     const qs = [1, 2, 3, 4, 5].map((n) => entry(n, "intent-unclear", { question: `q${n}` }));
     const text = renderDocket(summary(qs));
