@@ -30,7 +30,7 @@ Full idea: `docs/IDEA.md`. Plan and ownership: `docs/PLAN.md`. Shared types and 
 - Logs are JSON lines: `{ts, level, role, caseId?, chargeId?, step, msg, data?}`.
 
 ## Module map (solo project; the boundaries keep the code testable)
-- **Crew and platform:** `src/orchestrator/` (Omega workflow, journal, logger), `src/clerk/`, `src/ranker/`, `src/bailiff/`, `src/reporter/`, `src/archivist/`, `scripts/`, `runs/`, CI.
+- **Crew and platform:** `src/orchestrator/` (Omega workflow, journal, logger), `src/clerk/`, `src/ranker/`, `src/bailiff/`, `src/reporter/`, `src/archivist/`, `scripts/`, `tools/` (live harnesses), `runs/`, CI.
 - **Evidence engine:** `src/sandbox/` (worktrees, test runner), `src/tirion/` (headless wrapper), `src/sonar/`, `src/prosecutor/`, `src/assessor/`, `src/judge/`, `src/defense/`, `eval/`.
 - **Contracts:** `src/contracts/` (types, interfaces, stubs) and `fixtures/`. Modules talk only through these interfaces; `NC_STUBS=1` swaps in stubs so the crew can run before the engine is finished.
 - One small PR per module, merged only when the SonarQube gate passes. Commit messages use conventional commits (`feat(judge): …`).

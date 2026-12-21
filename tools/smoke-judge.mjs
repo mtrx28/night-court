@@ -1,6 +1,6 @@
 // Live smoke test: run a hand-written test on the parent and on fix commit 6ba6005.
 // Expect fail-on-parent / pass-on-merge (the reverse of a regression); it proves the sandbox on real h3 code.
-// Usage: node scripts/smoke-judge.mjs   (needs workspace/target, and PATH with Node 22.18)
+// Usage: node tools/smoke-judge.mjs   (needs workspace/target, and PATH with Node 22.18)
 import path from "node:path";
 import { createSandbox } from "../src/sandbox/sandbox.ts";
 import { decideVerdict } from "../src/judge/verdict.ts";

@@ -1,5 +1,5 @@
 // Pull-the-plug test: kill `npm run night` (stubs) at a chosen step, restart, assert it resumes correctly.
-// Usage: node scripts/pull-the-plug.mjs [rounds=3]
+// Usage: node tools/pull-the-plug.mjs [rounds=3]
 // Round 1 kills inside a work step, round 2 kills inside the bailiff effect (started, not applied),
 // round 3 kills the process right after the bailiff effect applied (before it was marked succeeded).
 // Later rounds kill at a random step. State lives in .pullplug/, never in runs/.

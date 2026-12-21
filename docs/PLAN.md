@@ -37,7 +37,7 @@ Dec 21, 2026 · @Dennis
 | Time | Block | Done when |
 | --- | --- | --- |
 | **12:00–13:00** | **Setup and three checks** | (1) The repo is public with a LICENSE. Tirion uses Claude as its model and is connected to SonarQube Cloud. CI uploads coverage. (2) The **target repo** is forked: active, open-source licensed, tests under 2 minutes, 5+ commits a day, and its tests run locally. (3) `tirion --prompt "say hi" --format result-json --prompt-permission-mode fail-on-ask --timeout 60` works. (4) **A gate verdict on a fork PR is possible**: open a throwaway PR on the fork and confirm SonarQube Cloud analyses it and that you can read `qualitygates/project_status?pullRequest=N` from the API. Fallback: a GitHub Action on the fork |
-| **13:00–15:00** | **Omega durability (the most unknown part, so it goes first)** | Read Omega’s types and cookbook recipes 39, 41 and 52. A spike shows a 3-step workflow resuming after `kill -9`. Then the real skeleton: crew steps on stubs, a checkpoint after every step, the journal, the JSON-lines logger, `scripts/pull-the-plug.sh` |
+| **13:00–15:00** | **Omega durability (the most unknown part, so it goes first)** | Read Omega’s types and cookbook recipes 39, 41 and 52. A spike shows a 3-step workflow resuming after `kill -9`. Then the real skeleton: crew steps on stubs, a checkpoint after every step, the journal, the JSON-lines logger, `tools/pull-the-plug.mjs` |
 | **15:00–17:30** | **Evidence engine** | Sandbox: git worktrees plus a test runner (`runTest(sha, testFile, n)`). The **Judge** as a pure verdict function with unit tests. The Tirion wrapper (model per role, cost, session ID). The **Prosecutor** writing regression charges for one real commit |
 | **17:30–19:30** | **Fix and ship** | **Defense** fixes in a worktree. Push the branch, open a **draft PR** on the fork through the idempotent **Bailiff**, poll the gate, and mark the PR ready only when it is OK. The **Clerk** with backfill, a simple **Ranker**, **Reporter v1** |
 | **19:30–21:00** | **Wire it up and prove it** | Switch stubs to real modules. End to end on 2 real commits. Kill mid-Defense and right after PR creation: it resumes, and there is still exactly 1 PR. Unit tests for the pure logic keep our own SonarQube gate green |
@@ -69,7 +69,7 @@ Start each block in a fresh Tirion session in **Plan mode**, with `AGENTS.md`, `
 1. **Setup + Omega durability** (the starting prompt in chat).
 2. **Evidence engine:** “Build src/sandbox (worktrees + runTest), src/judge (pure verdict function + differential runner) and src/tirion (headless wrapper) per CONTRACTS.md, then src/prosecutor for regression charges only. Unit-test every pure function. Demo it on one real commit from the target fork.”
 3. **Fix and ship:** “Build src/defense (Tirion fix in a worktree, then suite + new test + SonarQube gate), src/bailiff (draft PR on the fork only, idempotent via the journal, ready only when the gate is OK), src/clerk (sync upstream + 7-day backfill), src/ranker (simple) and src/reporter v1.”
-4. **Wire + prove:** “Switch NC\_STUBS off, run end to end on 2 real commits, add the kill tests to scripts/pull-the-plug.sh, and raise unit-test coverage so our gate stays green.”
+4. **Wire + prove:** “Switch NC\_STUBS off, run end to end on 2 real commits, add the kill tests to tools/pull-the-plug.mjs, and raise unit-test coverage so our gate stays green.”
 5. **Tuesday features:** Sonar leads → intent questions → Archivist precedents → Reporter polish, one session each.
 
 ## 6. Ways a solo build goes wrong, and what to do

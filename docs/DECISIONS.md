@@ -44,6 +44,9 @@ Rules:
 - (b) Defense fix branches are created from the CURRENT fork main and the fix is applied there, so PRs never conflict.
 - Pushes of rebased branches need a force; prefer new branch names to avoid force-pushes.
 
+## tools/ vs scripts/
+`tools/` = live harnesses (pull-the-plug, smoke-*), analysed by Sonar but excluded from coverage (`sonar.coverage.exclusions`). `scripts/` holds unit-tested CLIs.
+
 ## Tirion model and mode flags (verified 2026-12-22)
 Live call: `tirion --prompt "say hi" --format result-json --prompt-permission-mode fail-on-ask --timeout 60 --mode ask --build-base-model claude-haiku-4-5`.
 - Exit 0, `outcome.status` completed; result JSON `configured_model` = `claude-haiku-4-5`, `effective_model` = `claude-haiku-4-5-20251001`, about $0.03.
