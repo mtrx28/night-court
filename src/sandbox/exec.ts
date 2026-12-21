@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import path from "node:path";
 
 export interface ExecResult {
   code: number | null;
@@ -17,10 +18,16 @@ export interface ExecOptions {
 
 export type ExecFn = (cmd: string, args: string[], opts: ExecOptions) => Promise<ExecResult>;
 
+/** Absolute path to taskkill, so the kill never depends on a writable PATH entry (SonarQube typescript:S4036). */
+export function taskkillPath(env: NodeJS.ProcessEnv = process.env): string {
+  const root = env.SystemRoot ?? env.windir ?? "C:\\Windows";
+  return path.win32.join(root, "System32", "taskkill.exe");
+}
+
 function killTree(pid: number | undefined): void {
   if (pid === undefined) return;
   if (process.platform === "win32") {
-    spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+    spawnSync(taskkillPath(), ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
   } else {
     try {
       process.kill(pid, "SIGKILL");

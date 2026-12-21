@@ -44,6 +44,11 @@ Rules:
 - (b) Defense fix branches are created from the CURRENT fork main and the fix is applied there, so PRs never conflict.
 - Pushes of rebased branches need a force; prefer new branch names to avoid force-pushes.
 
+## Sonar issues fixed during build
+| Date | Rule | File | What changed |
+| --- | --- | --- | --- |
+| 2026-12-22 | typescript:S4036 ("PATH" must only contain fixed, unwriteable directories; new-code vulnerability, Security Rating B) | src/sandbox/exec.ts:23 | `killTree` ran `spawnSync("taskkill")` via PATH lookup. It now uses the absolute `%SystemRoot%\System32\taskkill.exe` (`taskkillPath`, unit-tested). No suppression or exclusion. |
+
 ## tools/ vs scripts/
 `tools/` = live harnesses (pull-the-plug, smoke-*), analysed by Sonar but excluded from coverage (`sonar.coverage.exclusions`). `scripts/` holds unit-tested CLIs.
 

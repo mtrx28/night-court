@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { exec } from "./exec.ts";
+import { exec, taskkillPath } from "./exec.ts";
+
+describe("taskkillPath", () => {
+  it("is an absolute System32 path, never a bare PATH lookup", () => {
+    expect(taskkillPath({ SystemRoot: "D:\\Win" })).toBe("D:\\Win\\System32\\taskkill.exe");
+    expect(taskkillPath({ windir: "E:\\W" })).toBe("E:\\W\\System32\\taskkill.exe");
+    expect(taskkillPath({})).toBe("C:\\Windows\\System32\\taskkill.exe");
+  });
+});
 
 const node = process.execPath;
 
