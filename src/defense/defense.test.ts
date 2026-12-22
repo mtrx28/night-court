@@ -50,6 +50,7 @@ interface Scenario {
   status?: string;
   tamper?: boolean;
   tirionOk?: boolean;
+  evalFixes?: Record<string, string>;
 }
 
 function setup(s: Scenario = {}) {
@@ -91,7 +92,7 @@ function setup(s: Scenario = {}) {
     if (s.tamper) writeFileSync(path.join(dir, ch.testPath), "CHANGED");
     return { ok: s.tirionOk ?? true, text: "", json: {}, costUsd: 0.5, sessionId: "sess", exitCode: 0 };
   };
-  const defend = createDefense({ sandbox, dir, forkUrl: "git@github.com:mtrx28/h3.git", exec, tirion });
+  const defend = createDefense({ sandbox, dir, forkUrl: "git@github.com:mtrx28/h3.git", exec, tirion, ...(s.evalFixes ? { evalFixes: s.evalFixes } : {}) });
   return { defend, calls, reqs };
 }
 
@@ -125,6 +126,25 @@ describe("createDefense", () => {
     await s.defend({ ...ch, claim: "--amend\n\u001b[0m evil" } as Charge, c, j, opts);
     const line = s.calls.find((l) => l.includes("commit --message="))!;
     expect(line).toContain("--message=fix: amend evil (Night Court abc123def456)");
+  });
+
+  it("eval mode: branches from F^ (no fork main fetch) and reports the base branch and sha", async () => {
+    const F = "f176b3595c45";
+    const s = setup({ evalFixes: { abc1234: F } });
+    const evalCase = { commit: { sha: "abc1234def" } } as Case;
+    const r = await s.defend(ch, evalCase, j, opts);
+    expect(r).toMatchObject({ status: "fixed", base: "night-court/eval-base-f176b35", baseSha: "HEAD1" });
+    const order = s.calls.join("\n");
+    expect(order).toContain(`checkout ${F}^`);
+    expect(order).not.toContain("fetch fork main");
+    expect(order).not.toContain("checkout fork/main");
+  });
+
+  it("non-eval cases still branch from fork main and carry no base", async () => {
+    const s = setup({ evalFixes: { abc1234: "f176b3595c45" } });
+    const r = await s.defend(ch, { commit: { sha: "9999999" } } as Case, j, opts);
+    expect(r.base).toBeUndefined();
+    expect(s.calls.join("\n")).toContain("checkout fork/main");
   });
 
   it("reports 'already fixed on main' when the test passes there, without calling Tirion", async () => {

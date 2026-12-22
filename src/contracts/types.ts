@@ -124,6 +124,10 @@ export interface FixResult {
   tirionSessionId?: string;
   /** Why no fix, or a remark worth showing in the docket. */
   note?: string;
+  /** Eval mode only: fork branch the PR targets instead of main (night-court/eval-base-<shortF>). */
+  base?: string;
+  /** Eval mode only: the commit (F^) that `base` must point at. */
+  baseSha?: string;
 }
 
 export interface PrRecord {

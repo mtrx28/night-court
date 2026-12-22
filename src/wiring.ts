@@ -61,7 +61,8 @@ export function createWiring(env: NodeJS.ProcessEnv = process.env, ctx: WiringCo
   const log = ctx.log ?? (() => () => undefined);
   const target = path.resolve(env["NC_TARGET_REPO_PATH"]!);
   const ws = path.dirname(target);
-  const sandboxDir = path.join(ws, "sandbox");
+  const sandboxDir = path.resolve(env["NC_SANDBOX_DIR"]?.trim() || path.join(ws, "sandbox"));
+  const runsDir = env["NC_RUNS_DIR"]?.trim() || "runs";
   const modelA = env["NC_MODEL_PROSECUTOR"]!.trim();
 
   const sandbox = createSandbox({
@@ -89,7 +90,7 @@ export function createWiring(env: NodeJS.ProcessEnv = process.env, ctx: WiringCo
     intent,
     log: log("judge"),
   });
-  const defend = createDefense({ sandbox, dir: sandboxDir, forkUrl: env["NC_FORK_REMOTE"]!.trim(), log: log("defense") });
+  const defend = createDefense({ sandbox, dir: sandboxDir, forkUrl: env["NC_FORK_REMOTE"]!.trim(), evalFixes, log: log("defense") });
   const clerk = createClerk({ dir: target, evalShas: evalPairs.map((p) => p.sha), effects: ctx.effects, log: log("clerk") });
   const bailiff = createBailiff({ dir: sandboxDir, effects: ctx.effects, log: log("bailiff") });
   const token = env["SONAR_TOKEN"]!;
@@ -116,7 +117,7 @@ export function createWiring(env: NodeJS.ProcessEnv = process.env, ctx: WiringCo
     collectCommits: (since) => clerk.collectCommits(since),
     rankCases,
     openPr: bailiff,
-    writeDocket: async (s) => path.join("runs", s.nightId, "docket.md"),
+    writeDocket: async (s) => path.join(runsDir, s.nightId, "docket.md"),
   };
   return { engine, platform };
 }

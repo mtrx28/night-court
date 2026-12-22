@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Case, Charge, FixResult, Judgement } from "../contracts/types.ts";
 import { exec as realExec, type ExecFn } from "../sandbox/exec.ts";
+import { evalFixFor } from "../judge/intent.ts";
 import { assertHexId, safeTestPathIn } from "../safety/sanitize.ts";
 import { safeText } from "../safety/sanitize.ts";
 import { safeJoin, type Sandbox } from "../sandbox/sandbox.ts";
@@ -54,6 +55,8 @@ export interface DefenseDeps {
   dir: string;
   /** URL of the fork, used as the "fork" remote of the sandbox. Never the upstream. */
   forkUrl: string;
+  /** Eval mode only: B sha -> F sha. The Defense then branches from F^ (the bug still exists) instead of fork main. */
+  evalFixes?: Record<string, string>;
   exec?: ExecFn;
   tirion?: (req: TirionRequest) => Promise<TirionResult>;
   timeoutSec?: number;
@@ -79,7 +82,7 @@ export function createDefense(deps: DefenseDeps) {
 
   return async function defend(
     ch: Charge,
-    _c: Case,
+    c: Case,
     _j: Judgement,
     opts: { model: string; budgetUsd: number },
   ): Promise<FixResult> {
@@ -87,7 +90,7 @@ export function createDefense(deps: DefenseDeps) {
     const branch = `night-court/${ch.chargeId}`;
     if (!safeTestPathIn(deps.dir, ch.testPath)) throw new Error(`unsafe test path: ${safeText(String(ch.testPath), 80)}`);
     let cost = 0;
-    const meta: { sessionId?: string } = {};
+    const meta: { sessionId?: string; base?: string; baseSha?: string } = {};
     const done = (status: FixResult["status"], note: string, extra: Partial<FixResult> = {}): FixResult => {
       log(status === "fixed" ? "info" : "warn", `defense ${status}: ${note}`, { chargeId: ch.chargeId });
       const r: FixResult = {
@@ -104,17 +107,31 @@ export function createDefense(deps: DefenseDeps) {
         ...extra,
       };
       if (meta.sessionId) r.tirionSessionId = meta.sessionId;
+      if (meta.base && meta.baseSha) {
+        r.base = meta.base;
+        r.baseSha = meta.baseSha;
+      }
       return r;
     };
 
     // 1. Branch from the CURRENT fork main.
     await ensureForkRemote();
-    const fetched = await git(["fetch", FORK_REMOTE, "main"]);
-    if (fetched.code !== 0) return done("no-gated-fix", `could not fetch fork main: ${fetched.stderr.trim().slice(0, 200)}`);
-    await deps.sandbox.checkout(`${FORK_REMOTE}/main`);
+    const fixSha = deps.evalFixes ? evalFixFor(deps.evalFixes, c.commit.sha) : undefined;
+    let startRef = `${FORK_REMOTE}/main`;
+    if (fixSha) {
+      // Eval: start where the bug still exists, just before the upstream fix.
+      assertHexId(fixSha, "eval fix sha");
+      startRef = `${fixSha}^`;
+      meta.base = `night-court/eval-base-${fixSha.slice(0, 7)}`;
+    } else {
+      const fetched = await git(["fetch", FORK_REMOTE, "main"]);
+      if (fetched.code !== 0) return done("no-gated-fix", `could not fetch fork main: ${fetched.stderr.trim().slice(0, 200)}`);
+    }
+    await deps.sandbox.checkout(startRef);
     const created = await git(["checkout", "-B", branch, "--"]);
     if (created.code !== 0) return done("no-gated-fix", `could not create ${branch}: ${created.stderr.trim().slice(0, 200)}`);
     const head = (await git(["rev-parse", "HEAD"])).stdout.trim();
+    if (meta.base) meta.baseSha = head;
 
     // 2. The test must fail on current main, otherwise someone already fixed it.
     deps.sandbox.writeTestFile(ch.testPath, ch.testCode);

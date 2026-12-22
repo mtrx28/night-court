@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createStubEngine, createStubPlatform } from "./stubs.ts";
+import path from "node:path";
 import { createWiring, missingEnv } from "../wiring.ts";
 
 describe("stub platform", () => {
@@ -59,6 +60,14 @@ describe("wiring", () => {
     const env = { NC_TARGET_REPO_PATH: "x", NC_FORK_REMOTE: " ", SONAR_TOKEN: "t", NC_MODEL_PROSECUTOR: "a", NC_MODEL_DEFENSE: "b" };
     expect(missingEnv(env)).toEqual(["NC_FORK_REMOTE"]);
     expect(missingEnv({ ...env, NC_FORK_REMOTE: "f" })).toEqual([]);
+  });
+  it("real mode: the docket path follows NC_RUNS_DIR (default runs); NC_SANDBOX_DIR is accepted", async () => {
+    const base = { NC_TARGET_REPO_PATH: "workspace/target", NC_FORK_REMOTE: "git@github.com:mtrx28/h3.git", SONAR_TOKEN: "t", NC_MODEL_PROSECUTOR: "a", NC_MODEL_DEFENSE: "b" };
+    const ctx = { effects: { store: {} as never, taskId: "t" } };
+    const dflt = createWiring(base, ctx);
+    expect(await dflt.platform.writeDocket({ nightId: "n1" } as never)).toBe("runs\\n1\\docket.md".replaceAll("\\", path.sep));
+    const custom = createWiring({ ...base, NC_RUNS_DIR: "eval/runs", NC_SANDBOX_DIR: "workspace/sandbox-eval" }, ctx);
+    expect(await custom.platform.writeDocket({ nightId: "n1" } as never)).toBe(path.join("eval/runs", "n1", "docket.md"));
   });
   it("real mode needs journal options, and builds with them", () => {
     const env = { NC_TARGET_REPO_PATH: "workspace/target", NC_FORK_REMOTE: "git@github.com:mtrx28/h3.git", SONAR_TOKEN: "t", NC_MODEL_PROSECUTOR: "a", NC_MODEL_DEFENSE: "b" };

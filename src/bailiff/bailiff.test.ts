@@ -189,6 +189,35 @@ describe("createBailiff.openPr", () => {
     expect(body.length).toBeLessThanOrEqual(20_000);
   });
 
+  it("eval: creates the base branch at F^ once (never forced) and opens the PR against it", async () => {
+    const evalFix = { ...fix, base: "night-court/eval-base-f176b35", baseSha: "f176b3595c45" };
+    const { open, calls } = setup();
+    await open(evalFix, ch, c, j);
+    const text = calls.join("\n");
+    expect(text).toContain("git push -- fork f176b3595c45:refs/heads/night-court/eval-base-f176b35");
+    expect(text).toContain("--base night-court/eval-base-f176b35 --head");
+    expect(text).not.toMatch(/--force|\s-f\s/);
+    expect(text.indexOf("refs/heads/night-court/eval-base")).toBeLessThan(text.indexOf("gh pr create"));
+    await open(evalFix, ch, c, j);
+    expect(calls.filter((l) => l.includes("refs/heads/night-court/eval-base")).length).toBe(1);
+  });
+
+  it("eval: an existing base at the right commit is reused; at another commit it throws", async () => {
+    const evalFix = { ...fix, base: "night-court/eval-base-f176b35", baseSha: "f176b3595c45" };
+    const same = setup({ existing: { "night-court/eval-base-f176b35": "f176b3595c45" } });
+    await same.open(evalFix, ch, c, j);
+    expect(same.calls.some((l) => l.includes("refs/heads/night-court/eval-base"))).toBe(false);
+    const other = setup({ existing: { "night-court/eval-base-f176b35": "deadbeef" } });
+    await expect(other.open(evalFix, ch, c, j)).rejects.toThrow(/not forcing/);
+    expect(other.calls.some((l) => l.startsWith("gh pr create"))).toBe(false);
+  });
+
+  it("eval: rejects a malformed base name or sha", async () => {
+    const { open } = setup();
+    await expect(open({ ...fix, base: "main", baseSha: "f176b3595c45" }, ch, c, j)).rejects.toThrow(/invalid eval base/);
+    await expect(open({ ...fix, base: "night-court/eval-base-f176b35", baseSha: "--x" }, ch, c, j)).rejects.toThrow(/invalid eval base/);
+  });
+
   it("refuses a remote that is not mtrx28/h3 before doing anything", async () => {
     const { open, calls } = setup({ remoteUrl: "https://github.com/unjs/h3.git\n" });
     await expect(open(fix, ch, c, j)).rejects.toThrow(/not mtrx28\/h3/);

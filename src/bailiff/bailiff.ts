@@ -6,7 +6,7 @@ import { checkGate } from "../../scripts/check-gate.ts";
 import type { Case, Charge, EvidenceRun, FixResult, GateStatus, Judgement, PrRecord } from "../contracts/types.ts";
 import { runEffect, type EffectOptions } from "../orchestrator/effects.ts";
 import { exec as realExec, type ExecFn } from "../sandbox/exec.ts";
-import { assertHexId, safeText } from "../safety/sanitize.ts";
+import { assertHexId, isHexId, safeText } from "../safety/sanitize.ts";
 
 /** The only repository Night Court may push to or open PRs on. */
 export const ALLOWED_REPO = "mtrx28/h3";
@@ -14,6 +14,7 @@ export const GATE_PROJECT = "mtrx28_h3";
 export const GATE_POLL_MS = 30_000;
 export const GATE_MAX_WAIT_MS = 10 * 60_000;
 const MAX_BRANCH_SUFFIX = 9;
+const EVAL_BASE = /^night-court\/eval-base-[0-9a-f]{7}$/;
 
 export function assertAllowedRepo(repo: string): void {
   if (repo !== ALLOWED_REPO) throw new Error(`refusing to touch ${repo}: only ${ALLOWED_REPO} is allowed`);
@@ -143,6 +144,29 @@ export function createBailiff(deps: BailiffDeps) {
     if (!remoteMatchesRepo(url, repo)) throw new Error(`remote ${remote} (${url}) is not ${repo}`);
     const key = `${c.caseId}:${ch.chargeId}`;
 
+    // Eval mode: the PR targets a base branch at F^ on the fork, created once and never forced.
+    let baseBranch = "main";
+    if (fix.base) {
+      const baseSha = fix.baseSha;
+      if (!EVAL_BASE.test(fix.base) || !isHexId(baseSha)) throw new Error(`invalid eval base ${safeText(fix.base, 80)}`);
+      const remoteSha = async () => (await git(["ls-remote", "--heads", remote, fix.base!])).stdout.trim().split(/\s+/)[0];
+      await runEffect<JsonValue>(
+        `evalbase:${fix.base}`,
+        async () => {
+          const have = await remoteSha();
+          if (have && have !== baseSha) throw new Error(`${fix.base} exists on ${remote} at a different commit; not forcing`);
+          if (!have) {
+            const p = await git(["push", "--", remote, `${baseSha}:refs/heads/${fix.base}`]);
+            if (p.code !== 0) throw new Error(`git push of base failed: ${p.stderr.trim().slice(0, 300)}`);
+          }
+          return { base: fix.base!, sha: baseSha };
+        },
+        async () => ((await remoteSha()) === baseSha ? { base: fix.base!, sha: baseSha } : undefined),
+        deps.effects,
+      );
+      baseBranch = fix.base;
+    }
+
     const created = await runEffect<JsonValue>(
       key,
       async () => {
@@ -156,7 +180,7 @@ export function createBailiff(deps: BailiffDeps) {
           const bodyFile = path.join(tmp, "body.md");
           writeFileSync(bodyFile, buildPrBody(fix, ch, c, j));
           r = await ghRun([
-            "pr", "create", "--draft", "--repo", repo, "--base", "main", "--head", branch,
+            "pr", "create", "--draft", "--repo", repo, "--base", baseBranch, "--head", branch,
             `--title=${prTitle(fix, ch)}`, `--body-file=${bodyFile}`,
           ]);
         } finally {
