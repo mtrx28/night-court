@@ -48,7 +48,8 @@ async function runRound(i) {
   const { kind, target } = planRound(i);
   const runsDir = join(".pullplug", `round-${i + 1}`);
   rmSync(runsDir, { recursive: true, force: true });
-  const base = { NC_STUBS: "1", NC_RUNS_DIR: runsDir, NC_NIGHT_ID: NIGHT, NC_STEP_DELAY_MS: "400" };
+  // NC_SHIFT_HOURS=0: .env now sets a 7 h shift, which would keep a stub night in quiet cycles forever.
+  const base = { NC_STUBS: "1", NC_RUNS_DIR: runsDir, NC_NIGHT_ID: NIGHT, NC_STEP_DELAY_MS: "400", NC_SHIFT_HOURS: "0" };
   const dir = join(runsDir, NIGHT);
   const logFile = join(dir, "shift.log");
   const readLog = () => (existsSync(logFile) ? parseLog(readFileSync(logFile, "utf8")) : []);
