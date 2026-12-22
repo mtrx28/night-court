@@ -33,6 +33,8 @@ export interface CaseResult {
   prs: PrRecord[];
   /** Why prosecution produced no charges, when it failed rather than found nothing. */
   prosecutionFailure?: ProsecuteFailure;
+  /** The prosecutor step threw; the case is a mistrial-env and the shift goes on. */
+  caseError?: string;
 }
 
 /** Outer driver state, checkpointed to disk after every step. */
@@ -121,7 +123,10 @@ export function buildSummary(state: NightState, endedAt: IsoTime): NightSummary 
     const r = state.results[c.caseId] ?? emptyCaseResult();
     if (r.charges.length === 0) {
       const entry: DocketEntry = { case: c };
-      if (r.prosecutionFailure === "provider-error") {
+      if (r.caseError) {
+        entry.mistrial = { verdict: "mistrial-env", note: `prosecutor crashed: ${r.caseError}` };
+        funnel.mistrials++;
+      } else if (r.prosecutionFailure === "provider-error") {
         entry.mistrial = { verdict: "mistrial-env", note: "provider error while prosecuting (retries exhausted)" };
         funnel.mistrials++;
       }

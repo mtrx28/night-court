@@ -17,7 +17,7 @@ import {
 } from "@future-agi/omega-core";
 import type { JsonValue } from "@future-agi/omega-core";
 import { backlogSince, DEFAULT_BACKLOG_DAYS } from "../clerk/clerk.ts";
-import type { CommitRef, Judgement, PrRecord } from "../contracts/types.ts";
+import type { AssessorResult, CommitRef, FixResult, Judgement, PrRecord } from "../contracts/types.ts";
 import { writeDocketFiles } from "../reporter/reporter.ts";
 import { createWiring } from "../wiring.ts";
 import type { Wiring } from "../wiring.ts";
@@ -160,14 +160,21 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
     switch (stage) {
       case "prosecutor": {
         delete r.prosecutionFailure;
-        r.charges = await engine.prosecute(c, {
-          maxCharges,
-          model: models.prosecutor,
-          budgetUsd: c.budgetUsd,
-          onFailure: (f) => {
-            r.prosecutionFailure = f;
-          },
-        });
+        delete r.caseError;
+        try {
+          r.charges = await engine.prosecute(c, {
+            maxCharges,
+            model: models.prosecutor,
+            budgetUsd: c.budgetUsd,
+            onFailure: (f) => {
+              r.prosecutionFailure = f;
+            },
+          });
+        } catch (err) {
+          r.charges = [];
+          r.caseError = errText(err);
+          logger.log("error", stage, stepId, `prosecutor crashed: ${r.caseError}`, ids);
+        }
         if (r.prosecutionFailure) {
           logger.log("error", stage, stepId, `prosecution failed: ${r.prosecutionFailure}`, ids);
         }
@@ -178,7 +185,13 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
       case "assessor": {
         r.assessments = [];
         for (const ch of r.charges) {
-          const a = await engine.assess(ch, c);
+          let a: AssessorResult;
+          try {
+            a = await engine.assess(ch, c);
+          } catch (err) {
+            a = { chargeId: ch.chargeId, accepted: false, reasons: [`${ASSESSOR_ERROR}: ${errText(err)}`], costUsd: 0 };
+            logger.log("error", stage, stepId, `assessor crashed: ${errText(err)}`, { ...ids, chargeId: ch.chargeId });
+          }
           r.assessments.push(a);
           st.spentUsd += a.costUsd;
           logger.log("info", stage, stepId, a.accepted ? "accepted" : "rejected", { ...ids, chargeId: ch.chargeId });
@@ -188,8 +201,19 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
       case "judge": {
         r.judgements = [];
         for (const ch of r.charges) {
-          if (!r.assessments.find((a) => a.chargeId === ch.chargeId)?.accepted) continue;
-          const j = budgetExhausted(st.spentUsd, st.budgetUsd) ? budgetMistrial(ch.chargeId) : await engine.judge(ch, c);
+          const assessed = r.assessments.find((a) => a.chargeId === ch.chargeId);
+          if (!assessed?.accepted) {
+            const crash = assessed?.reasons.find((x) => x.startsWith(ASSESSOR_ERROR));
+            if (crash) r.judgements.push(errorMistrial(ch.chargeId, crash));
+            continue;
+          }
+          let j: Judgement;
+          try {
+            j = budgetExhausted(st.spentUsd, st.budgetUsd) ? budgetMistrial(ch.chargeId) : await engine.judge(ch, c);
+          } catch (err) {
+            j = errorMistrial(ch.chargeId, `judge crashed: ${errText(err)}`);
+            logger.log("error", stage, stepId, j.notes[0]!, { ...ids, chargeId: ch.chargeId });
+          }
           r.judgements.push(j);
           if (j.revisedCharge) r.charges[r.charges.indexOf(ch)] = j.revisedCharge;
           st.spentUsd += j.costUsd ?? 0;
@@ -207,7 +231,14 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
             logger.log("warn", stage, stepId, "budget exhausted: verdict mistrial-budget", { ...ids, chargeId: ch.chargeId });
             continue;
           }
-          const fix = await engine.defend(ch, c, j, { model: models.defense, budgetUsd: c.budgetUsd });
+          let fix: FixResult;
+          try {
+            fix = await engine.defend(ch, c, j, { model: models.defense, budgetUsd: c.budgetUsd });
+          } catch (err) {
+            r.judgements[r.judgements.indexOf(j)] = errorMistrial(ch.chargeId, `defense crashed: ${errText(err)}`);
+            logger.log("error", stage, stepId, `defense crashed: ${errText(err)}`, { ...ids, chargeId: ch.chargeId });
+            continue;
+          }
           r.fixes.push(fix);
           st.spentUsd += fix.costUsd;
           logger.log("info", stage, stepId, `fix ${fix.status}`, { ...ids, chargeId: ch.chargeId });
@@ -225,18 +256,29 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
           const key = `bailiff:${c.caseId}:${ch.chargeId}`;
           // Stub stand-in for "look for an existing PR on branch night-court/<chargeId>".
           const prFile = join(dir, "prs", `${fix.branch.replaceAll("/", "_")}.json`);
-          const out = await runEffect<JsonValue>(
-            key,
-            async () => {
-              await sleep(stepDelayMs);
-              const pr = await platform.openPr(fix, ch, c, judgement);
-              writeAtomic(prFile, JSON.stringify(pr));
-              crashAfterApply(stepId);
-              return pr as unknown as JsonValue;
-            },
-            async () => readJson<JsonValue>(prFile),
-            effectOpts,
-          );
+          let out: Awaited<ReturnType<typeof runEffect<JsonValue>>>;
+          try {
+            out = await runEffect<JsonValue>(
+              key,
+              async () => {
+                await sleep(stepDelayMs);
+                const pr = await platform.openPr(fix, ch, c, judgement);
+                writeAtomic(prFile, JSON.stringify(pr));
+                crashAfterApply(stepId);
+                return pr as unknown as JsonValue;
+              },
+              async () => readJson<JsonValue>(prFile),
+              effectOpts,
+            );
+          } catch (err) {
+            const msg = `bailiff crashed: ${errText(err)}`;
+            const ji = r.judgements.findIndex((x) => x.chargeId === ch.chargeId);
+            if (ji >= 0) r.judgements[ji] = errorMistrial(ch.chargeId, msg);
+            fix.status = "no-gated-fix";
+            fix.note = msg;
+            logger.log("error", stage, stepId, msg, { ...ids, chargeId: ch.chargeId });
+            continue;
+          }
           const pr = out.result as unknown as PrRecord;
           r.prs.push(pr);
           if (pr.gate) {
@@ -380,6 +422,17 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
   await runPhase("report", [REPORTER_STEP]);
   logger.log("info", "orchestrator", "end", "night finished", { data: { spentUsd: st.spentUsd } });
   return st;
+}
+
+const ASSESSOR_ERROR = "assessor-error";
+
+function errText(err: unknown): string {
+  return (err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 300);
+}
+
+/** A crash inside one charge's step: mistrial-env with the message, so the shift goes on. */
+function errorMistrial(chargeId: string, message: string): Judgement {
+  return { chargeId, verdict: "mistrial-env", onParent: [], onMerge: [], notes: [message] };
 }
 
 function budgetMistrial(chargeId: string): Judgement {

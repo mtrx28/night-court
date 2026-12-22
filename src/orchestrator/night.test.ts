@@ -103,6 +103,40 @@ describe("shift loop", () => {
   });
 });
 
+describe("crash isolation", () => {
+  it("a throwing defense becomes mistrial-env and the shift continues", async () => {
+    const base = createStubEngine();
+    let calls = 0;
+    const engine = { ...base, defend: async () => { calls++; throw new Error("defense boom"); } };
+    const state = await runNight({ env: env(), wiring: { engine, platform: createStubPlatform() } });
+    expect(state.finished).toBe(true);
+    expect(calls).toBe(2); // both cases were tried
+    const js = Object.values(state.results).flatMap((r) => r.judgements);
+    expect(js.every((j) => j.verdict === "mistrial-env" && j.notes[0]!.includes("defense boom"))).toBe(true);
+  });
+  it("a throwing bailiff becomes mistrial-env and is checkpointed as finished", async () => {
+    const stub = createStubPlatform();
+    const platform = { ...stub, openPr: async () => { throw new Error("push refused"); } };
+    const state = await runNight({ env: env(), wiring: { engine: createStubEngine(), platform } });
+    expect(state.finished).toBe(true);
+    expect(Object.keys(state.done)).toContain("case:2:bailiff");
+    const rs = Object.values(state.results);
+    expect(rs.flatMap((r) => r.judgements).every((j) => j.verdict === "mistrial-env" && j.notes[0]!.includes("push refused"))).toBe(true);
+    expect(rs.flatMap((r) => r.fixes).every((f) => f.status === "no-gated-fix")).toBe(true);
+  });
+  it("throwing prosecutor, assessor and judge are isolated per case or charge", async () => {
+    const base = createStubEngine();
+    const mk = (over: Partial<typeof base>) => runNight({ env: env(), wiring: { engine: { ...base, ...over }, platform: createStubPlatform() } });
+    const p = await mk({ prosecute: async () => { throw new Error("p boom"); } });
+    expect(p.finished).toBe(true);
+    expect(Object.values(p.results).every((r) => r.caseError === "p boom")).toBe(true);
+    const a = await mk({ assess: async () => { throw new Error("a boom"); } });
+    expect(Object.values(a.results).flatMap((r) => r.judgements).every((j) => j.verdict === "mistrial-env")).toBe(true);
+    const j = await mk({ judge: async () => { throw new Error("j boom"); } });
+    expect(Object.values(j.results).flatMap((r) => r.judgements).every((x) => x.notes[0]!.includes("j boom"))).toBe(true);
+  });
+});
+
 describe("bailiff gate handling", () => {
   it("opens PRs for PENDING fixes and downgrades a fix whose gate came back ERROR", async () => {
     const base = createStubEngine();
