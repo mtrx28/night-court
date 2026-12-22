@@ -11,6 +11,7 @@ import { createJudge } from "./judge/judge.ts";
 import { createTrial } from "./judge/trial.ts";
 import type { EffectOptions } from "./orchestrator/effects.ts";
 import { createProsecutor } from "./prosecutor/prosecutor.ts";
+import { loadReplayCharges, withReplay } from "./prosecutor/replay.ts";
 import { rankCases } from "./ranker/ranker.ts";
 import { exec } from "./sandbox/exec.ts";
 import { createSandbox } from "./sandbox/sandbox.ts";
@@ -92,6 +93,8 @@ export function createWiring(env: NodeJS.ProcessEnv = process.env, ctx: WiringCo
   const clerk = createClerk({ dir: target, evalShas: evalPairs.map((p) => p.sha), effects: ctx.effects, log: log("clerk") });
   const bailiff = createBailiff({ dir: sandboxDir, effects: ctx.effects, log: log("bailiff") });
   const token = env["SONAR_TOKEN"]!;
+  // Eval mode only: saved charges replace the Prosecutor for their case.
+  const replayFile = evalPairs.length > 0 ? env["NC_EVAL_CHARGES"]?.trim() : undefined;
 
   const engine: EvidenceEngine = {
     getSonarLeads: async () => [], // Run 2
@@ -102,7 +105,9 @@ export function createWiring(env: NodeJS.ProcessEnv = process.env, ctx: WiringCo
         return "PENDING";
       }
     },
-    prosecute,
+    prosecute: replayFile
+      ? withReplay(prosecute, loadReplayCharges(replayFile), (msg, data) => log("prosecutor")("info", msg, data))
+      : prosecute,
     assess,
     judge: (ch, c) => trial(ch, c),
     defend,

@@ -58,6 +58,8 @@ export interface Charge {
   model: string; // model A
   costUsd: number;
   tirionSessionId?: string;
+  /** Set when an eval run reuses a saved charge instead of calling the Prosecutor. */
+  replayedFrom?: string;
 }
 
 export interface AssessorResult {

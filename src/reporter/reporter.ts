@@ -95,11 +95,12 @@ function section(title: string, lines: string[][], total: number, empty?: string
 
 /** Banner lines for eval convictions whose oracle is a later upstream fix. */
 export function evalOracleLines(entries: readonly DocketEntry[]): string[] {
-  return entries.flatMap((e) =>
-    (e.judgement?.notes ?? [])
+  return entries.flatMap((e) => [
+    ...(e.judgement?.notes ?? [])
       .filter((n) => n.includes("later restored upstream by"))
       .map((n) => `*** eval oracle ${short(e.case.commit.sha)}: ${n.replace(/^.*?: /, "")} ***`),
-  );
+    ...(e.charge?.replayedFrom ? [`*** ${short(e.case.commit.sha)}: ${e.charge.replayedFrom} ***`] : []),
+  ]);
 }
 
 export function renderDocket(s: NightSummary): string {

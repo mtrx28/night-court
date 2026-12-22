@@ -1,0 +1,15 @@
+{
+  "chargeId": "a4ef652f7d78",
+  "caseId": "target:2d6a10ac7f79870f89e2afb57135e23d829a694b",
+  "kind": "regression",
+  "claim": "onError response replaces error response entirely including status code",
+  "oracle": {
+    "source": "parent",
+    "ref": "936f14ba0b857e37fb4b3b8f47e4e7ab80c6c6eb"
+  },
+  "testPath": "test/night-court/onError-response-replacement.test.ts",
+  "testCode": "import { expect, it } from \"vitest\";\nimport { HTTPError, H3 } from \"../../src/index.ts\";\nimport { describeMatrix } from \"../_setup.ts\";\n\ndescribeMatrix(\"onError response replacement (night-court)\", (t, { it, expect }) => {\n  it(\"onError returning HTTPError with different status replaces original error status\", async () => {\n    t.app.config.onError = (error) => {\n      return new HTTPError({ status: 503, message: \"Service unavailable\", data: { retry: true } });\n    };\n    t.app.use(() => {\n      throw new HTTPError({ status: 500, message: \"Internal error\", data: { code: \"ERR_X\" } });\n    });\n\n    const res = await t.fetch(\"/\");\n    expect(res.status).toBe(503);\n    const body = await res.json();\n    expect(body).toMatchObject({ status: 503, message: \"Service unavailable\", data: { retry: true } });\n    expect(JSON.stringify(body)).not.toContain(\"ERR_X\");\n  });\n\n  it(\"onError returning Response object is used as response\", async () => {\n    t.app.config.onError = () => {\n      return new Response(JSON.stringify({ custom: \"error response\" }), {\n        status: 418,\n        headers: { \"content-type\": \"application/json\" },\n      });\n    };\n    t.app.use(() => {\n      throw new HTTPError({ status: 500 });\n    });\n\n    const res = await t.fetch(\"/\");\n    expect(res.status).toBe(418);\n    expect(await res.json()).toEqual({ custom: \"error response\" });\n  });\n});",
+  "model": "claude-haiku-4-5",
+  "costUsd": 0.098955,
+  "tirionSessionId": "sess_2060b5184d488dee"
+}
