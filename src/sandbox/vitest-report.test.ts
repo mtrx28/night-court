@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildSuiteArgs,
   classifySuite,
+  failureDetail,
   newFailures,
   buildTestEnv,
   buildVitestArgs,
@@ -11,6 +12,17 @@ import {
 } from "./vitest-report.ts";
 
 const report = (o: object) => JSON.stringify(o);
+
+describe("failureDetail", () => {
+  it("collects failure messages and truncates; undefined when nothing failed", () => {
+    const r = report({ numTotalTests: 1, testResults: [{ message: "load boom", assertionResults: [{ status: "failed", fullName: "a b", failureMessages: ["expected 1 to be 2"] }, { status: "passed" }] }] });
+    expect(failureDetail(r)).toBe("load boom\na b: expected 1 to be 2");
+    expect(failureDetail(r, 5)).toHaveLength(5);
+    expect(failureDetail(report({ numTotalTests: 1, testResults: [] }))).toBeUndefined();
+    expect(failureDetail(undefined)).toBeUndefined();
+    expect(failureDetail("nope")).toBeUndefined();
+  });
+});
 
 describe("suite helpers", () => {
   it("builds suite args without a file filter", () => {

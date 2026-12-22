@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Case, Charge, Judgement, Verdict } from "../contracts/types.ts";
-import { RETRY_FEEDBACK, createTrial, type TrialDeps } from "./trial.ts";
+import { ORACLE_FEEDBACK, RETRY_FEEDBACK, createTrial, retryFeedback, type TrialDeps } from "./trial.ts";
 
 const c = { caseId: "c" } as Case;
 const ch = { chargeId: "id", testCode: "old", costUsd: 0 } as Charge;
@@ -40,6 +40,23 @@ describe("createTrial", () => {
     expect(out.costUsd).toBeCloseTo(0.1);
     expect(out.notes).toContain("prosecutor retry (1 of 1) after acquittal");
     expect(logs[0]).toContain("re-prompting");
+  });
+
+  it("retries once after dismissed-oracle, passing the parent's failure output", async () => {
+    const feedback: string[] = [];
+    const dismissed = { ...j("dismissed-oracle"), onParent: [{ sha: "p", variant: "default" as const, runs: 5, passes: 0, fails: 5, errors: 0, durationMs: 1, detail: "AssertionError: expected 200" }] };
+    const queue = [dismissed, j("convicted")];
+    const trial = createTrial({
+      judge: async () => queue.shift()!,
+      reprosecute: async (_ch, _c, f) => (feedback.push(f), revised),
+    });
+    const out = await trial(ch, c);
+    expect(out.verdict).toBe("convicted");
+    expect(feedback[0]).toContain("must PASS on the parent and FAIL on the merge");
+    expect(feedback[0]).toContain("AssertionError: expected 200");
+    expect(out.notes).toContain("prosecutor retry (1 of 1) after dismissed-oracle");
+    expect(retryFeedback(j("mistrial-env"))).toBeUndefined();
+    expect(retryFeedback(j("dismissed-oracle"))).toBe(ORACLE_FEEDBACK);
   });
 
   it("never retries twice: a second acquittal stays acquitted", async () => {

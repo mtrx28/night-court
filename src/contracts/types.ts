@@ -76,6 +76,8 @@ export interface EvidenceRun {
   fails: number;
   errors: number; // test crashed or environment failure
   durationMs: number;
+  /** Truncated failure output of the first non-passing run, when there was one. */
+  detail?: string;
 }
 
 export type Verdict =

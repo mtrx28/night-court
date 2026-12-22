@@ -3,6 +3,17 @@ import type { AssessorResult, Case, Charge, Judgement } from "../contracts/types
 export const RETRY_FEEDBACK =
   "your test passed on the merge commit; it must fail there and pass on the parent";
 
+export const ORACLE_FEEDBACK =
+  "your test failed on the parent commit; it must PASS on the parent and FAIL on the merge";
+
+/** Feedback text for a retry, or undefined when the verdict is not retryable. */
+export function retryFeedback(j: Judgement): string | undefined {
+  if (j.verdict === "acquitted") return RETRY_FEEDBACK;
+  if (j.verdict !== "dismissed-oracle") return undefined;
+  const detail = j.onParent.find((r) => r.detail)?.detail;
+  return detail ? `${ORACLE_FEEDBACK}. Failure output on the parent:\n${detail.slice(0, 1500)}` : ORACLE_FEEDBACK;
+}
+
 export interface TrialDeps {
   judge: (ch: Charge, c: Case) => Promise<Judgement>;
   /** Re-prompt the Prosecutor once with feedback. Undefined means no usable replacement. */
@@ -25,9 +36,10 @@ export function createTrial(deps: TrialDeps) {
     let charge = ch;
     let j = await deps.judge(charge, c);
 
-    if (j.verdict === "acquitted" && deps.reprosecute) {
-      log("info", "judge acquitted: re-prompting the prosecutor once", { chargeId: ch.chargeId });
-      const revised = await deps.reprosecute(charge, c, RETRY_FEEDBACK);
+    const feedback = deps.reprosecute ? retryFeedback(j) : undefined;
+    if (feedback && deps.reprosecute) {
+      log("info", `judge ${j.verdict}: re-prompting the prosecutor once`, { chargeId: ch.chargeId });
+      const revised = await deps.reprosecute(charge, c, feedback);
       if (!revised) {
         j = { ...j, notes: [...j.notes, "prosecutor retry produced no usable test"] };
       } else {
@@ -43,7 +55,7 @@ export function createTrial(deps: TrialDeps) {
           j = await deps.judge(charge, c);
           j = {
             ...j,
-            notes: [...first.notes, "prosecutor retry (1 of 1) after acquittal", ...j.notes],
+            notes: [...first.notes, `prosecutor retry (1 of 1) after ${first.verdict === "acquitted" ? "acquittal" : first.verdict}`, ...j.notes],
             costUsd: (first.costUsd ?? 0) + retryCost + (j.costUsd ?? 0),
             revisedCharge: charge,
           };

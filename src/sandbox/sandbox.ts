@@ -10,6 +10,7 @@ import {
   classifyRun,
   summarize,
   buildSuiteArgs,
+  failureDetail,
   classifySuite,
   type SuiteResult,
   type RunOutcome,
@@ -116,6 +117,7 @@ export function createSandbox(options: SandboxOptions): Sandbox {
     const entry = path.join(dir, "node_modules", "vitest", "vitest.mjs");
     const tmp = mkdtempSync(path.join(tmpdir(), "nc-vitest-"));
     const outcomes: RunOutcome[] = [];
+    let detail: string | undefined;
     const started = Date.now();
     try {
       for (let i = 0; i < opts.runs; i++) {
@@ -126,12 +128,15 @@ export function createSandbox(options: SandboxOptions): Sandbox {
           { cwd: dir, env: buildTestEnv(opts.variant, process.env), timeoutMs: perRunTimeoutMs },
         );
         const report = existsSync(outFile) ? readFileSync(outFile, "utf8") : undefined;
-        outcomes.push(classifyRun({ timedOut: r.timedOut, report }));
+        const outcome = classifyRun({ timedOut: r.timedOut, report });
+        outcomes.push(outcome);
+        if (outcome !== "pass" && detail === undefined) detail = failureDetail(report);
       }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
-    return summarize(sha, opts.variant, outcomes, Date.now() - started);
+    const summary = summarize(sha, opts.variant, outcomes, Date.now() - started);
+    return detail ? { ...summary, detail } : summary;
   }
 
   async function runSuite(timeoutMs = 600_000): Promise<SuiteResult> {

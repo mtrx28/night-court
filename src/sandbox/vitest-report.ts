@@ -26,6 +26,7 @@ export function buildTestEnv(variant: Variant, base: NodeJS.ProcessEnv): NodeJS.
 interface AssertionResult {
   status?: string;
   fullName?: string;
+  failureMessages?: string[];
 }
 interface FileResult {
   name?: string;
@@ -99,6 +100,21 @@ export function newFailures(before: readonly string[], after: readonly string[])
   const norm = (s: string) => s.replaceAll("\\", "/").replace(/^.*?\/(?=test\/|src\/)/, "");
   const known = new Set(before.map(norm));
   return after.filter((f) => !known.has(norm(f)));
+}
+
+/** Short failure text from a vitest JSON report (assertion messages, or the load error), truncated. */
+export function failureDetail(report: string | undefined, max = 1500): string | undefined {
+  const json = report === undefined ? undefined : parseReport(report);
+  if (!json) return undefined;
+  const parts: string[] = [];
+  for (const f of json.testResults ?? []) {
+    if (f.message) parts.push(f.message);
+    for (const a of f.assertionResults ?? []) {
+      if (a.status === "failed") parts.push(`${a.fullName ?? "test"}: ${(a.failureMessages ?? []).join(" ")}`);
+    }
+  }
+  const text = parts.join("\n").trim();
+  return text ? text.slice(0, max) : undefined;
 }
 
 export function summarize(
