@@ -1,6 +1,6 @@
 // Night Court shift: Omega workflow over deterministic steps, durable via checkpoints plus a state file.
 // WORK steps are re-runnable (no journal). EFFECT steps (bailiff, docket) go through runEffect.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -56,7 +56,19 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function writeAtomic(file: string, text: string): void {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(`${file}.tmp`, text);
-  renameSync(`${file}.tmp`, file);
+  // Windows can refuse a rename (EPERM/EBUSY) while an indexer or scanner holds the target: retry, then write in place.
+  for (let attempt = 0; attempt < 8; attempt++) {
+    try {
+      renameSync(`${file}.tmp`, file);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES") throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * (attempt + 1));
+    }
+  }
+  writeFileSync(file, text);
+  rmSync(`${file}.tmp`, { force: true });
 }
 
 function readJson<T>(file: string): T | undefined {
