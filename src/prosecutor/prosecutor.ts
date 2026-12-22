@@ -60,6 +60,7 @@ export function buildPrompt(i: PromptInput): string {
     "The parent commit is the oracle: assert what the parent did, not what you think is right.",
     "Do not mock or stub the module under test. Do not use real time, timers or network. Do not assert exact error message strings.",
     `Each test file must be new, under ${TEST_DIR}, import vitest, and import from the source the way the existing tests below do.`,
+    `Your test file lives in ${TEST_DIR}, two directories below the repo root. The existing tests below sit in test/, so adjust every relative import by one extra "../" (for example "../../src/index.ts" and "../_setup.ts").`,
     "You may only read files here; do not try to run anything or edit files.",
     "",
     `Commit message:\n${i.message}`,
