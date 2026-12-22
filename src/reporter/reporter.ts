@@ -93,6 +93,15 @@ function section(title: string, lines: string[][], total: number, empty?: string
   return out;
 }
 
+/** Banner lines for eval convictions whose oracle is a later upstream fix. */
+export function evalOracleLines(entries: readonly DocketEntry[]): string[] {
+  return entries.flatMap((e) =>
+    (e.judgement?.notes ?? [])
+      .filter((n) => n.includes("later restored upstream by"))
+      .map((n) => `*** eval oracle ${short(e.case.commit.sha)}: ${n.replace(/^.*?: /, "")} ***`),
+  );
+}
+
 export function renderDocket(s: NightSummary): string {
   const k = classify(s.entries);
   const f = s.funnel;
@@ -103,7 +112,7 @@ export function renderDocket(s: NightSummary): string {
   const tag = s.evalMode ? `[${EVAL_LABEL}] ` : "";
   const tagged = (items: string[][]): string[][] => items.map((it) => (tag && it[0] !== undefined ? [it[0].replace(/^ {2}/, `  ${tag}`), ...it.slice(1)] : it));
   const lines: string[] = [
-    ...(s.evalMode ? [`*** ${EVAL_LABEL}: replayed past commits, not a live shift ***`, ""] : []),
+    ...(s.evalMode ? [`*** ${EVAL_LABEL}: replayed past commits, not a live shift ***`, ...evalOracleLines(s.entries), ""] : []),
     `⚖️  NIGHT COURT — DOCKET FOR ${formatDay(s.endedAt)}        Session: ${session}`,
     "",
     "THE VERDICT IN ONE BREATH",

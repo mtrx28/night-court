@@ -2,7 +2,7 @@ import path from "node:path";
 import { checkGate } from "../scripts/check-gate.ts";
 import { assess } from "./assessor/assessor.ts";
 import { createBailiff } from "./bailiff/bailiff.ts";
-import { createClerk, parseEvalShas } from "./clerk/clerk.ts";
+import { createClerk, parseEvalPairs } from "./clerk/clerk.ts";
 import type { EvidenceEngine, Platform } from "./contracts/interfaces.ts";
 import { createStubEngine, createStubPlatform } from "./contracts/stubs.ts";
 import { createDefense } from "./defense/defense.ts";
@@ -72,7 +72,10 @@ export function createWiring(env: NodeJS.ProcessEnv = process.env, ctx: WiringCo
 
   const prosecute = createProsecutor({ sandbox, dir: sandboxDir, log: log("prosecutor") });
   const judge = createJudge(sandbox);
+  const evalPairs = parseEvalPairs(env["NC_EVAL_SHAS"]);
+  const evalFixes = Object.fromEntries(evalPairs.flatMap((p) => (p.fixSha ? [[p.sha, p.fixSha]] : [])));
   const intent = createIntentGate({
+    evalFixes,
     tirion: (req) => runTirion(req),
     diff: async (c) => (await exec("git", ["show", "--patch", "--format=", c.commit.sha, "--"], { cwd: sandboxDir, timeoutMs: 60_000 })).stdout.slice(0, 30_000),
     cwd: sandboxDir,
@@ -86,7 +89,7 @@ export function createWiring(env: NodeJS.ProcessEnv = process.env, ctx: WiringCo
     log: log("judge"),
   });
   const defend = createDefense({ sandbox, dir: sandboxDir, forkUrl: env["NC_FORK_REMOTE"]!.trim(), log: log("defense") });
-  const clerk = createClerk({ dir: target, evalShas: parseEvalShas(env["NC_EVAL_SHAS"]), effects: ctx.effects, log: log("clerk") });
+  const clerk = createClerk({ dir: target, evalShas: evalPairs.map((p) => p.sha), effects: ctx.effects, log: log("clerk") });
   const bailiff = createBailiff({ dir: sandboxDir, effects: ctx.effects, log: log("bailiff") });
   const token = env["SONAR_TOKEN"]!;
 

@@ -3,7 +3,7 @@ import { ALLOWED_REPO, remoteMatchesRepo } from "../bailiff/bailiff.ts";
 import type { CommitRef, IsoTime } from "../contracts/types.ts";
 import { runEffect, type EffectOptions } from "../orchestrator/effects.ts";
 import { exec as realExec, type ExecFn } from "../sandbox/exec.ts";
-import { assertHexId } from "../safety/sanitize.ts";
+import { assertHexId, safeText } from "../safety/sanitize.ts";
 
 export const DEFAULT_BACKLOG_DAYS = 21;
 
@@ -60,9 +60,26 @@ export function parseLog(out: string): CommitRef[] {
 
 /** Parse NC_EVAL_SHAS (comma or space separated). Every entry must be a hex sha. */
 export function parseEvalShas(raw: string | undefined): string[] {
-  const list = (raw ?? "").split(/[\s,]+/).filter(Boolean);
-  for (const s of list) assertHexId(s, "NC_EVAL_SHAS entry");
-  return list;
+  return parseEvalPairs(raw).map((p) => p.sha);
+}
+
+export interface EvalPair {
+  /** The bug-introducing commit that becomes the case. */
+  sha: string;
+  /** The later upstream commit that restored the behaviour (the oracle), if given as "B:F". */
+  fixSha?: string;
+}
+
+/** NC_EVAL_SHAS entries are "B" or "B:F", separated by commas or spaces. All shas must be hex. */
+export function parseEvalPairs(raw: string | undefined): EvalPair[] {
+  const pairs: EvalPair[] = [];
+  for (const item of (raw ?? "").split(/[\s,]+/).filter(Boolean)) {
+    const parts = item.split(":");
+    if (parts.length > 2) throw new Error(`NC_EVAL_SHAS entry is not B or B:F: ${safeText(item, 60)}`);
+    const sha = assertHexId(parts[0], "NC_EVAL_SHAS entry");
+    pairs.push(parts[1] === undefined ? { sha } : { sha, fixSha: assertHexId(parts[1], "NC_EVAL_SHAS fix sha") });
+  }
+  return pairs;
 }
 
 export interface ClerkDeps {

@@ -29,6 +29,29 @@ describe("eval mode", () => {
   });
 });
 
+describe("shift loop timing", () => {
+  it("sleeps min(NC_QUIET_SLEEP_MS, time left) and ends right after the shift", async () => {
+    let t = Date.parse("2026-12-22T00:00:00Z");
+    const sleeps: number[] = [];
+    const sleep = async (ms: number) => {
+      sleeps.push(ms);
+      t += ms;
+    };
+    // shift = 0.25 h = 900 000 ms; quiet sleep 600 000: first wait 600 000, second only the 300 000 left
+    const e = env({ NC_SHIFT_HOURS: "0.25", NC_QUIET_SLEEP_MS: "600000" });
+    const state = await runNight({ env: e, now: () => new Date(t), sleep });
+    expect(sleeps).toEqual([600_000, 300_000]);
+    expect(state.finished).toBe(true);
+  });
+  it("never sleeps negative or past the shift when it is already over", async () => {
+    let t = Date.parse("2026-12-22T00:00:00Z");
+    const sleeps: number[] = [];
+    const e = env({ NC_SHIFT_HOURS: "0.01", NC_QUIET_SLEEP_MS: "99999999" });
+    await runNight({ env: e, now: () => new Date(t), sleep: async (ms) => void (sleeps.push(ms), (t += ms)) });
+    expect(sleeps).toEqual([36_000]);
+  });
+});
+
 describe("shift loop", () => {
   it("stays on shift, appends new upstream commits as new cases and logs quiet cycles", async () => {
     let t = Date.parse("2026-12-22T00:00:00Z");

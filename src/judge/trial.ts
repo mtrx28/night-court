@@ -54,7 +54,8 @@ export function createTrial(deps: TrialDeps) {
 
     if (j.verdict === "convicted" && deps.intent) {
       const gated = await deps.intent(j, charge, c);
-      j = { ...gated, ...(j.revisedCharge ? { revisedCharge: j.revisedCharge } : {}) };
+      const revisedCharge = gated.revisedCharge ?? j.revisedCharge;
+      j = { ...gated, ...(revisedCharge ? { revisedCharge } : {}) };
     }
     return j;
   };

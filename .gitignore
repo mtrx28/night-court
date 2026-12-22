@@ -7,5 +7,9 @@ coverage/
 workspace/
 spikes/.state/
 .pullplug/
+.e2e/
+*.out
+.pp.err
+eval/runs/
 *.log.tmp
 .scannerwork/

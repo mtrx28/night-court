@@ -4,7 +4,7 @@ import path from "node:path";
 import { FileOmegaDurableTaskJournalStore } from "@future-agi/omega-core";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExecFn } from "../sandbox/exec.ts";
-import { backlogSince, createClerk, isDocsOrCiOnly, parseEvalShas, parseLog } from "./clerk.ts";
+import { backlogSince, createClerk, isDocsOrCiOnly, parseEvalPairs, parseEvalShas, parseLog } from "./clerk.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -90,6 +90,12 @@ describe("eval mode", () => {
     expect(calls[0]).toContain("log --no-walk=unsorted");
     expect(calls[0]).toContain("abc1234 def5678 --");
     expect(calls.join()).not.toMatch(/merge|push|fetch/);
+  });
+  it("parses B:F pairs", () => {
+    expect(parseEvalPairs("abc1234:def5678, 0123456")).toEqual([{ sha: "abc1234", fixSha: "def5678" }, { sha: "0123456" }]);
+    expect(parseEvalShas("abc1234:def5678")).toEqual(["abc1234"]);
+    expect(() => parseEvalPairs("abc1234:def5678:0123456")).toThrow(/not B or B:F/);
+    expect(() => parseEvalPairs("abc1234:--x")).toThrow(/hex id/);
   });
   it("parses NC_EVAL_SHAS and rejects non-hex entries", () => {
     expect(parseEvalShas(undefined)).toEqual([]);

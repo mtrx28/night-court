@@ -5,6 +5,7 @@ import {
   buildIntentPrompt,
   createIntentGate,
   decideIntent,
+  evalFixFor,
   describesBehaviour,
   deterministicIntent,
   intentQuestion,
@@ -100,6 +101,38 @@ function gate(text: string, ok = true) {
   });
   return { g, seen };
 }
+
+describe("eval oracle (B:F)", () => {
+  const B = "abc1234567";
+  const F = "f176b3595c45";
+  it("keeps a fix-typed conviction on B convicted as UNINTENDED, with oracle F, without calling the model", async () => {
+    const seen: TirionRequest[] = [];
+    const g = createIntentGate({
+      tirion: async (req) => (seen.push(req), { ok: true, text: '{"intended": true, "reason":"x"}', json: {}, costUsd: 1, sessionId: "s", exitCode: 0 }),
+      diff: async () => "D",
+      cwd: ".",
+      model: "m",
+      evalFixes: { [B]: F },
+    });
+    const fixTyped = { ...c, commit: { ...c.commit, message: "fix: normalize" } } as Case;
+    const j = await g(convicted, ch, fixTyped);
+    expect(j.verdict).toBe("convicted");
+    expect(j.question).toBeUndefined();
+    expect(j.notes.at(-1)).toContain("behaviour later restored upstream by f176b35");
+    expect(j.revisedCharge?.oracle).toEqual({ source: "commit-message", ref: F });
+    expect(seen).toHaveLength(0);
+  });
+  it("does not affect other commits", async () => {
+    const { g } = gate('{"intended": true, "reason": "r"}');
+    expect((await g(convicted, ch, c)).verdict).toBe("intent-unclear");
+  });
+  it("evalFixFor matches by sha prefix either way", () => {
+    expect(evalFixFor({ [B]: F }, `${B}ffff`)).toBe(F);
+    expect(evalFixFor({ [B]: F }, "abc12")).toBe(F);
+    expect(evalFixFor({ [B]: F }, "zzz")).toBeUndefined();
+    expect(evalFixFor(undefined, B)).toBeUndefined();
+  });
+});
 
 describe("createIntentGate", () => {
   it("keeps a refactor convicted when the model says unintended, and records the decision", async () => {

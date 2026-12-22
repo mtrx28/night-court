@@ -40,6 +40,8 @@ import {
 import type { CaseResult, NightState } from "./plan.ts";
 
 export interface NightOptions {
+  /** Test hook: replaces the real wait in quiet cycles. */
+  sleep?: (ms: number) => Promise<void>;
   env?: NodeJS.ProcessEnv;
   now?: () => Date;
   wiring?: Wiring;
@@ -341,7 +343,7 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
   /** Queue empty: wait, sync upstream, and append commits not seen before as new cases. Returns how many. */
   async function quietCycle(): Promise<number> {
     const left = shiftMs - (now().getTime() - Date.parse(st.startedAt));
-    await sleep(Math.max(0, Math.min(quietSleepMs, left)));
+    await (opts.sleep ?? sleep)(Math.max(0, Math.min(quietSleepMs, left)));
     if (shiftOver() || !st.frozen || !st.cases) return 0;
     let fresh: CommitRef[];
     try {

@@ -80,6 +80,8 @@ describe("createTrial", () => {
     expect(out.verdict).toBe("intent-unclear");
     expect(out.revisedCharge?.testCode).toBe("new");
     expect(seen).toEqual(["old", "new"]);
+    const withOracle = setup(["convicted"], { intent: async (x, used) => ({ ...x, revisedCharge: { ...used, oracle: { source: "commit-message", ref: "F" } } }) });
+    expect((await withOracle.trial(ch, c)).revisedCharge?.oracle).toEqual({ source: "commit-message", ref: "F" });
     const other = setup(["mistrial-env"], { intent });
     await other.trial(ch, c);
     expect(seen).toHaveLength(2);

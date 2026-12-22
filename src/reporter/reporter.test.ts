@@ -112,6 +112,12 @@ describe("renderDocket", () => {
     expect(renderDocket(summary(entries))).not.toContain("EVAL MODE");
   });
 
+  it("states the eval oracle in the banner", () => {
+    const e = entry(1, "convicted", { judgement: judged(1, "convicted", { notes: ["intent gate: unintended (EVAL oracle): behaviour later restored upstream by f176b35"] }) });
+    const text = renderDocket(summary([e], { evalMode: true }));
+    expect(text).toContain("*** eval oracle sha1000: unintended (EVAL oracle): behaviour later restored upstream by f176b35 ***");
+  });
+
   it("shows at most 3 questions and counts the rest", () => {
     const qs = [1, 2, 3, 4, 5].map((n) => entry(n, "intent-unclear", { question: `q${n}` }));
     const text = renderDocket(summary(qs));

@@ -90,7 +90,16 @@ export function intentQuestion(outcome: IntentOutcome, sha: string, claim: strin
   return `${short}: ${claim}. The commit message doesn't clearly say so. Intended?`;
 }
 
+/** Eval oracle: the bug-introducing sha maps to the later upstream commit that restored the behaviour. */
+export function evalFixFor(map: Record<string, string> | undefined, sha: string): string | undefined {
+  if (!map) return undefined;
+  for (const [b, f] of Object.entries(map)) if (sha.startsWith(b) || b.startsWith(sha)) return f;
+  return undefined;
+}
+
 export interface IntentGateDeps {
+  /** Eval mode only: B sha -> F sha. A conviction on B is UNINTENDED, no model call. */
+  evalFixes?: Record<string, string>;
   tirion: (req: TirionRequest) => Promise<TirionResult>;
   /** Patch text of the merge commit. */
   diff: (c: Case) => Promise<string>;
@@ -103,6 +112,16 @@ export interface IntentGateDeps {
 export function createIntentGate(deps: IntentGateDeps) {
   return async function intentGate(j: Judgement, ch: Charge, c: Case): Promise<Judgement> {
     if (j.verdict !== "convicted") return j;
+    const fixSha = evalFixFor(deps.evalFixes, c.commit.sha);
+    if (fixSha) {
+      const reason = `behaviour later restored upstream by ${fixSha.slice(0, 7)}`;
+      const revised: Charge = { ...ch, oracle: { source: "commit-message", ref: fixSha } };
+      return {
+        ...j,
+        notes: [...j.notes, `intent gate: unintended (EVAL oracle): ${reason}`],
+        revisedCharge: revised,
+      };
+    }
     const det = deterministicIntent(ch.claim, c.commit.message, c.commit.prBody);
     const diff = await deps.diff(c);
     const r = await deps.tirion({
