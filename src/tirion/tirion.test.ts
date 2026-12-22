@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ExecFn } from "../sandbox/exec.ts";
 import { buildTirionArgs, modelForRole, parseTirionOutput, runTirion } from "./tirion.ts";
@@ -73,6 +76,24 @@ describe("runTirion", () => {
     const r = await runTirion(req, { exec, env: { NC_MODEL_PROSECUTOR: "mx" } });
     expect(r.ok).toBe(true);
     expect(seen).toContain("mx");
+  });
+  it("passes a 200 KB prompt through a temp file, not the command line, and deletes it", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "nc-pr-"));
+    const big = "x".repeat(200_000);
+    let arg = "";
+    let content = "";
+    const exec: ExecFn = (_c, args) => {
+      arg = args[args.indexOf("--prompt") + 1]!;
+      content = readFileSync(arg.slice(1), "utf8");
+      return Promise.resolve({ code: 0, stdout: recorded, stderr: "", timedOut: false });
+    };
+    const r = await runTirion({ ...req, prompt: big }, { exec, env: {}, promptDir: dir });
+    expect(r.ok).toBe(true);
+    expect(arg.startsWith("@")).toBe(true);
+    expect(arg.length).toBeLessThan(300);
+    expect(content).toBe(big);
+    expect(existsSync(arg.slice(1))).toBe(false);
+    rmSync(dir, { recursive: true, force: true });
   });
   it("is not ok on timeout and does not retry", async () => {
     let calls = 0;

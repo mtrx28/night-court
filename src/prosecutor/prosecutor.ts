@@ -9,7 +9,7 @@ import { runTirion as realRunTirion, type TirionRequest, type TirionResult } fro
 
 export const TEST_DIR = "test/night-court/";
 export const DEFAULT_MAX_CHARGES = 2;
-const MAX_DIFF_CHARS = 30_000;
+const MAX_DIFF_CHARS = 40_000;
 const MAX_EXCERPT_LINES = 60;
 const MAX_EXCERPT_FILES = 3;
 

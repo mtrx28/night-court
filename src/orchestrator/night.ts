@@ -36,6 +36,8 @@ import {
   REPORTER_STEP,
   resumePosition,
   stepList,
+  CASE_STAGES,
+  caseStepId,
 } from "./plan.ts";
 import type { CaseResult, NightState } from "./plan.ts";
 
@@ -376,8 +378,41 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
     });
     const input = { input: { go: true } };
     const saved = readJson<{ checkpoint: never }>(ckptFile);
-    const out = saved ? await runner.resume(workflow, input, { checkpoint: saved.checkpoint }) : await runner.run(workflow, input);
-    if (out.status !== "succeeded") throw new Error(`workflow night-${name} ended with status ${out.status}`);
+    try {
+      const out = saved ? await runner.resume(workflow, input, { checkpoint: saved.checkpoint }) : await runner.run(workflow, input);
+      if (out.status !== "succeeded") {
+        const detail = (out as { error?: unknown }).error;
+        throw new Error(`workflow night-${name} ended with status ${out.status}${detail ? `: ${errText(detail)}` : ""}`);
+      }
+    } catch (err) {
+      logger.log("error", "orchestrator", name, `workflow ${name} failed: ${errText(err)}`);
+      throw err;
+    }
+  }
+
+  /** One Omega workflow per case (own checkpoint file), so no workflow grows with the shift. A failed case never stops the shift. */
+  async function runCase(n: number): Promise<void> {
+    const steps = CASE_STAGES.map((s) => caseStepId(n, s));
+    if (steps.every((s) => s in st.done)) return;
+    const c = st.cases?.[n - 1];
+    try {
+      await runPhase(`case-${n}`, steps);
+    } catch (err) {
+      if (!c) throw err;
+      const r = resultFor(c.caseId);
+      const msg = `case workflow failed: ${errText(err)}`;
+      if (!Array.isArray(r.charges)) r.charges = [];
+      if (r.charges.length === 0) r.caseError = msg;
+      for (const ch of r.charges) {
+        const ji = r.judgements.findIndex((j) => j.chargeId === ch.chargeId);
+        const mt = errorMistrial(ch.chargeId, msg);
+        if (ji >= 0) r.judgements[ji] = mt;
+        else r.judgements.push(mt);
+      }
+      for (const s of steps) st.done[s] ??= isoNow();
+      persist();
+      logger.log("error", "orchestrator", `case:${n}`, msg, { caseId: c.caseId });
+    }
   }
 
   const shiftOver = () => now().getTime() - Date.parse(st.startedAt) >= shiftMs;
@@ -414,8 +449,7 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
   await runPhase("setup", SETUP_STEPS);
   if (!st.cases) throw new Error("setup finished without a case list");
   for (;;) {
-    // Phase names follow the case count, so a resume finds the same Omega checkpoint.
-    await runPhase(`main-${st.cases.length}`, stepList(st.cases.length).slice(SETUP_STEPS.length, -1));
+    for (let n = 1; n <= st.cases.length; n++) await runCase(n);
     if (shiftOver()) break;
     await quietCycle();
   }

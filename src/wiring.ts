@@ -79,7 +79,7 @@ export function createWiring(env: NodeJS.ProcessEnv = process.env, ctx: WiringCo
   const intent = createIntentGate({
     evalFixes,
     tirion: (req) => runTirion(req),
-    diff: async (c) => (await exec("git", ["show", "--patch", "--format=", c.commit.sha, "--"], { cwd: sandboxDir, timeoutMs: 60_000 })).stdout.slice(0, 30_000),
+    diff: async (c) => (await exec("git", ["show", "--patch", "--format=", c.commit.sha, "--"], { cwd: sandboxDir, timeoutMs: 60_000 })).stdout,
     cwd: sandboxDir,
     model: modelA,
   });

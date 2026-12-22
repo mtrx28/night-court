@@ -1,4 +1,5 @@
 import type { Case, Charge, Judgement } from "../contracts/types.ts";
+import { truncateDiff } from "../prosecutor/prosecutor.ts";
 import { CHANGE_TYPES, conventionalType } from "../ranker/commit-type.ts";
 import type { TirionRequest, TirionResult } from "../tirion/tirion.ts";
 
@@ -123,7 +124,7 @@ export function createIntentGate(deps: IntentGateDeps) {
       };
     }
     const det = deterministicIntent(ch.claim, c.commit.message, c.commit.prBody);
-    const diff = await deps.diff(c);
+    const diff = truncateDiff(await deps.diff(c));
     const r = await deps.tirion({
       prompt: buildIntentPrompt({ claim: ch.claim, message: c.commit.message, ...(c.commit.prBody ? { prBody: c.commit.prBody } : {}), diff, hint: det }),
       cwd: deps.cwd,

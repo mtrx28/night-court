@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { exec as realExec, type ExecFn } from "../sandbox/exec.ts";
 
 export type TirionRole = "prosecutor" | "defense" | "assessor";
@@ -119,13 +122,25 @@ export async function runTirion(
     bin?: string;
     sleep?: (ms: number) => Promise<void>;
     backoffMs?: number[];
+    promptDir?: string;
   } = {},
 ): Promise<TirionResult> {
   const run = deps.exec ?? realExec;
   const sleep = deps.sleep ?? realSleep;
   const backoff = deps.backoffMs ?? RETRY_BACKOFF_MS;
   const model = req.model ?? modelForRole(req.role, deps.env);
-  const args = buildTirionArgs(req, model);
+  // The prompt never rides on the command line (Windows ENAMETOOLONG): tirion expands `--prompt @<file>`.
+  const promptDir = deps.promptDir ?? path.resolve("workspace", ".prompts");
+  mkdirSync(promptDir, { recursive: true });
+  const promptFile = path.join(promptDir, `p-${process.pid}-${randomUUID()}.md`);
+  writeFileSync(promptFile, req.prompt, "utf8");
+  try {
+    return await runWithArgs(buildTirionArgs({ ...req, prompt: `@${promptFile}` }, model));
+  } finally {
+    rmSync(promptFile, { force: true });
+  }
+
+  async function runWithArgs(args: string[]): Promise<TirionResult> {
   for (let attempt = 1; ; attempt++) {
     const r = await run(deps.bin ?? "tirion", args, { cwd: req.cwd, timeoutMs: (req.timeoutSec + 30) * 1000 });
     if (r.timedOut) {
@@ -136,5 +151,6 @@ export async function runTirion(
       return { ok: false, text: "", json: undefined, costUsd: 0, sessionId: undefined, exitCode: r.code, reason: "provider-error", attempts: attempt };
     }
     await sleep(backoff[attempt - 1] as number);
+  }
   }
 }

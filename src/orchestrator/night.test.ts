@@ -137,6 +137,35 @@ describe("crash isolation", () => {
   });
 });
 
+describe("per-case workflows", () => {
+  it("each case has its own checkpoint, and a failing case workflow is logged and does not stop the shift", async () => {
+    const base = createStubEngine();
+    let n = 0;
+    const engine = { ...base, prosecute: async (...a: Parameters<typeof base.prosecute>) => (n++ === 0 ? (null as never) : base.prosecute(...a)) };
+    const e = env();
+    const state = await runNight({ env: e, wiring: { engine, platform: createStubPlatform() } });
+    expect(state.finished).toBe(true);
+    const dir = join(e["NC_RUNS_DIR"]!, "test-night");
+    expect(existsSync(join(dir, "ckpt-case-1.json"))).toBe(true);
+    expect(existsSync(join(dir, "ckpt-case-2.json"))).toBe(true);
+    const log = readLog(join(dir, "shift.log"));
+    expect(log.some((l) => l.level === "error" && l.msg.includes("workflow case-1 failed"))).toBe(true);
+    expect(log.some((l) => l.level === "error" && l.msg.includes("case workflow failed"))).toBe(true);
+    const rs = Object.values(state.results);
+    expect(rs.filter((r) => r.caseError?.includes("case workflow failed"))).toHaveLength(1);
+    expect(rs.some((r) => r.prs.length === 1)).toBe(true);
+    expect(Object.keys(state.done)).toContain("case:1:bailiff");
+  });
+  it("does not grow past Omega's 64-superstep default over a long queue", async () => {
+    const base = createStubPlatform();
+    const platform = { ...base, collectCommits: async () => (await base.collectCommits("")).slice(0, 1).flatMap((first) => Array.from({ length: 20 }, (_, i) => ({ ...first, sha: `abc${String(i).padStart(4, "0")}`, parentSha: `def${String(i).padStart(4, "0")}` }))) };
+    const state = await runNight({ env: env(), wiring: { engine: createStubEngine(), platform } });
+    expect(state.cases).toHaveLength(20);
+    expect(state.finished).toBe(true);
+    expect(Object.keys(state.done)).toHaveLength(stepList(20).length);
+  });
+});
+
 describe("bailiff gate handling", () => {
   it("opens PRs for PENDING fixes and downgrades a fix whose gate came back ERROR", async () => {
     const base = createStubEngine();
