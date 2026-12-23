@@ -131,6 +131,7 @@ export function createIntentGate(deps: IntentGateDeps) {
       model: deps.model,
       timeoutSec: deps.timeoutSec ?? 120,
       role: "prosecutor",
+      purpose: "intent",
       mode: "ask",
     });
     const answer = r.ok ? parseIntentAnswer(r.text) : undefined;

@@ -16,6 +16,8 @@ export const SETUP_STEPS = ["clerk", "ranker"] as const;
 export const CASE_STAGES = ["prosecutor", "assessor", "judge", "defense", "bailiff"] as const;
 export type CaseStage = (typeof CASE_STAGES)[number];
 export const REPORTER_STEP = "reporter";
+/** Note on a charge or case cut off by the shift deadline (mistrial-env). */
+export const SHIFT_ENDED = "shift ended";
 
 /** The docket as the Clerk froze it: fixed window and exact SHAs. */
 export interface FrozenDocket {
@@ -124,7 +126,8 @@ export function buildSummary(state: NightState, endedAt: IsoTime): NightSummary 
     if (r.charges.length === 0) {
       const entry: DocketEntry = { case: c };
       if (r.caseError) {
-        entry.mistrial = { verdict: "mistrial-env", note: `prosecutor crashed: ${r.caseError}` };
+        const note = r.caseError === SHIFT_ENDED ? SHIFT_ENDED : `prosecutor crashed: ${r.caseError}`;
+        entry.mistrial = { verdict: "mistrial-env", note };
         funnel.mistrials++;
       } else if (r.prosecutionFailure === "provider-error") {
         entry.mistrial = { verdict: "mistrial-env", note: "provider error while prosecuting (retries exhausted)" };

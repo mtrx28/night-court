@@ -19,11 +19,13 @@ import type { JsonValue } from "@future-agi/omega-core";
 import { backlogSince, DEFAULT_BACKLOG_DAYS } from "../clerk/clerk.ts";
 import type { AssessorResult, CommitRef, FixResult, Judgement, PrRecord } from "../contracts/types.ts";
 import { writeDocketFiles } from "../reporter/reporter.ts";
+import { runWithAbort } from "../sandbox/exec.ts";
 import { createWiring } from "../wiring.ts";
 import type { Wiring } from "../wiring.ts";
 import { runEffect } from "./effects.ts";
 import type { EffectHow } from "./effects.ts";
 import { createLogger } from "./logger.ts";
+import type { LogExtras } from "./logger.ts";
 import {
   SETUP_STEPS,
   budgetExhausted,
@@ -34,6 +36,7 @@ import {
   newState,
   parseStepId,
   REPORTER_STEP,
+  SHIFT_ENDED,
   resumePosition,
   stepList,
 } from "./plan.ts";
@@ -49,6 +52,22 @@ export interface NightOptions {
 
 /** Effectively unbounded: a shift of hundreds of steps must not hit Omega's 64-superstep default. */
 export const MAX_SUPERSTEPS = 100_000;
+
+/** A step still running this long after shift end is aborted (NC_SHIFT_GRACE_MS overrides). */
+export const SHIFT_GRACE_MS = 10 * 60_000;
+/** While a step runs, log a heartbeat this often, so the log is never silent longer (NC_HEARTBEAT_MS). */
+export const HEARTBEAT_MS = 5 * 60_000;
+
+const WAITING_FOR: Record<string, string> = {
+  clerk: "git (collect commits)",
+  ranker: "SonarQube leads",
+  prosecutor: "Tirion (prosecutor)",
+  assessor: "Tirion (assessor)",
+  judge: "sandbox test runs and intent gate",
+  defense: "Tirion (defense)",
+  bailiff: "git push / gh / quality gate",
+  reporter: "docket write",
+};
 
 const EFFECT_STAGES = new Set(["bailiff", "reporter"]);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -332,6 +351,81 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
     logger.log("info", "reporter", stepId, `docket ${out.how}`, { data: { path: out.result } });
   }
 
+  // ---- heartbeat and shift deadline (inside steps, not only between them) ----
+  // Only real shifts have a deadline: stub runs (NC_SHIFT_HOURS=0) are single-pass.
+  const deadlineActive = shiftMs > 0;
+  const shiftEndMs = Date.parse(st.startedAt) + shiftMs;
+  const graceMs = Number(env["NC_SHIFT_GRACE_MS"] ?? SHIFT_GRACE_MS);
+  const heartbeatMs = Number(env["NC_HEARTBEAT_MS"] ?? HEARTBEAT_MS);
+
+  async function withHeartbeat<T>(step: string, waitingFor: string, ids: LogExtras, fn: () => Promise<T>): Promise<T> {
+    const started = now().getTime();
+    const timer = setInterval(() => {
+      const elapsedSec = Math.round((now().getTime() - started) / 1000);
+      logger.log("info", "orchestrator", step, "heartbeat", { ...ids, data: { step, waitingFor, elapsedSec } });
+    }, heartbeatMs);
+    try {
+      return await fn();
+    } finally {
+      clearInterval(timer);
+    }
+  }
+
+  /**
+   * Settle a case cut off by the shift deadline: every charge without a final outcome becomes
+   * mistrial-env "shift ended". The result object is replaced, so an abandoned step that is still
+   * unwinding writes only to its old copy.
+   */
+  function endCaseForShift(caseNumber: number, stage: string): void {
+    const c = st.cases?.[caseNumber - 1];
+    if (!c) return;
+    const r: CaseResult = structuredClone(resultFor(c.caseId));
+    st.results[c.caseId] = r;
+    if (stage === "prosecutor") {
+      r.charges = [];
+      delete r.prosecutionFailure;
+      r.caseError = SHIFT_ENDED;
+      return;
+    }
+    for (const ch of r.charges) {
+      const ji = r.judgements.findIndex((x) => x.chargeId === ch.chargeId);
+      const j = r.judgements[ji];
+      const rejected = r.assessments.some((a) => a.chargeId === ch.chargeId && !a.accepted);
+      const fix = r.fixes.find((f) => f.chargeId === ch.chargeId);
+      const prOpen = r.prs.some((p) => p.key === `${c.caseId}:${ch.chargeId}`);
+      const awaitingPr = fix?.status === "fixed" && (fix.gate === "OK" || fix.gate === "PENDING") && !prOpen;
+      const unsettled = j ? j.verdict === "convicted" && (!fix || awaitingPr) : !rejected;
+      if (!unsettled) continue;
+      const m = errorMistrial(ch.chargeId, SHIFT_ENDED);
+      if (j) r.judgements[ji] = m;
+      else r.judgements.push(m);
+    }
+  }
+
+  /** A case step bounded by shift end + grace: on expiry its process trees are killed and it is abandoned. */
+  async function caseStageBounded(stepId: string, caseNumber: number, stage: string, ids: LogExtras): Promise<void> {
+    if (!deadlineActive) return caseStage(stepId, caseNumber, stage);
+    const ac = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<"aborted">((res) => {
+      timer = setTimeout(() => {
+        ac.abort();
+        res("aborted");
+      }, Math.max(0, shiftEndMs + graceMs - now().getTime()));
+    });
+    const work = runWithAbort(ac.signal, () => caseStage(stepId, caseNumber, stage));
+    try {
+      const out = await Promise.race([work.then(() => "done" as const), expired]);
+      if (out === "aborted") {
+        work.catch(() => undefined); // abandoned: its trees are killed and new execs refused
+        endCaseForShift(caseNumber, stage);
+        logger.log("error", stage, stepId, `step aborted: shift ended ${Math.round(graceMs / 1000)}s ago`, ids);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function executeStep(stepId: string): Promise<void> {
     if (st.done[stepId]) {
       logger.log("debug", "orchestrator", stepId, "step skipped (already done)");
@@ -339,14 +433,24 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
     }
     const { caseNumber, stage } = parseStepId(stepId);
     const ids = caseNumber === undefined ? {} : { caseId: st.cases?.[caseNumber - 1]?.caseId };
+    if (caseNumber !== undefined && deadlineActive && now().getTime() >= shiftEndMs) {
+      // Past shift end no case step starts: settle the case and go straight on to the reporter.
+      endCaseForShift(caseNumber, stage);
+      st.done[stepId] = isoNow();
+      persist();
+      logger.log("warn", stage, stepId, "step skipped (shift ended)", ids);
+      return;
+    }
     logger.log("info", stage, stepId, "step started", ids);
-    // WORK steps are re-runnable: nothing was persisted for this step yet, so a crash loses only
-    // in-memory work. (Once the Defense edits a real worktree, reset it here.)
-    if (!EFFECT_STAGES.has(stage)) await sleep(stepDelayMs);
-    if (stepId === "clerk") await clerk();
-    else if (stepId === "ranker") await ranker();
-    else if (stepId === "reporter") await reporter(stepId);
-    else await caseStage(stepId, caseNumber ?? 0, stage);
+    await withHeartbeat(stepId, WAITING_FOR[stage] ?? stage, ids, async () => {
+      // WORK steps are re-runnable: nothing was persisted for this step yet, so a crash loses only
+      // in-memory work. (Once the Defense edits a real worktree, reset it here.)
+      if (!EFFECT_STAGES.has(stage)) await sleep(stepDelayMs);
+      if (stepId === "clerk") await clerk();
+      else if (stepId === "ranker") await ranker();
+      else if (stepId === "reporter") await reporter(stepId);
+      else await caseStageBounded(stepId, caseNumber ?? 0, stage, ids);
+    });
     st.done[stepId] = isoNow();
     persist();
     logger.log("info", stage, stepId, "step finished", { ...ids, data: { spentUsd: st.spentUsd } });
@@ -410,7 +514,9 @@ export async function runNight(opts: NightOptions = {}): Promise<NightState> {
   /** Queue empty: wait, sync upstream, and append commits not seen before as new cases. Returns how many. */
   async function quietCycle(): Promise<number> {
     const left = shiftMs - (now().getTime() - Date.parse(st.startedAt));
-    await (opts.sleep ?? sleep)(Math.max(0, Math.min(quietSleepMs, left)));
+    await withHeartbeat("quiet-cycle", "quiet sleep before the next upstream sync", {}, () =>
+      (opts.sleep ?? sleep)(Math.max(0, Math.min(quietSleepMs, left))),
+    );
     if (shiftOver() || !st.frozen || !st.cases) return 0;
     let fresh: CommitRef[];
     try {

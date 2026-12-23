@@ -168,6 +168,52 @@ describe("bailiff gate handling", () => {
   });
 });
 
+describe("heartbeat and shift deadline", () => {
+  const logOf = (e: NodeJS.ProcessEnv) => readLog(join(e["NC_RUNS_DIR"]!, "test-night", "shift.log"));
+
+  it("logs a heartbeat at info while a step is in progress", async () => {
+    const base = createStubEngine();
+    const engine = {
+      ...base,
+      prosecute: async (...a: Parameters<typeof base.prosecute>) => {
+        await new Promise((r) => setTimeout(r, 250));
+        return base.prosecute(...a);
+      },
+    };
+    const e = env({ NC_HEARTBEAT_MS: "40" });
+    await runNight({ env: e, wiring: { engine, platform: createStubPlatform() } });
+    const beats = logOf(e).filter((l) => l.msg === "heartbeat" && l.step === "case:1:prosecutor");
+    expect(beats.length).toBeGreaterThan(0);
+    expect(beats[0]).toMatchObject({ level: "info", data: { step: "case:1:prosecutor", waitingFor: "Tirion (prosecutor)" } });
+    expect(typeof (beats[0]!.data as { elapsedSec: unknown }).elapsedSec).toBe("number");
+  });
+
+  it("aborts a step still running after shift end + grace, skips the rest and reports", async () => {
+    const engine = { ...createStubEngine(), prosecute: () => new Promise<never>(() => {}) };
+    const e = env({ NC_SHIFT_HOURS: String(1.5 / 3600), NC_SHIFT_GRACE_MS: "300", NC_QUIET_SLEEP_MS: "1" });
+    const started = Date.now();
+    const state = await runNight({ env: e, wiring: { engine, platform: createStubPlatform() } });
+    expect(state.finished).toBe(true);
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(Object.values(state.results).every((r) => r.caseError === "shift ended" && r.charges.length === 0)).toBe(true);
+    const log = logOf(e);
+    expect(log.some((l) => l.msg.startsWith("step aborted: shift ended"))).toBe(true);
+    expect(log.some((l) => l.msg === "step skipped (shift ended)")).toBe(true);
+    expect(readFileSync(state.docketPath!, "utf8")).toContain("shift ended");
+  }, 30_000);
+
+  it("turns a convicted charge whose defense never returns into mistrial-env 'shift ended'", async () => {
+    const engine = { ...createStubEngine(), defend: () => new Promise<never>(() => {}) };
+    const e = env({ NC_SHIFT_HOURS: String(1.5 / 3600), NC_SHIFT_GRACE_MS: "300", NC_QUIET_SLEEP_MS: "1" });
+    const state = await runNight({ env: e, wiring: { engine, platform: createStubPlatform() } });
+    expect(state.finished).toBe(true);
+    const js = Object.values(state.results).flatMap((r) => r.judgements);
+    expect(js.length).toBeGreaterThan(0);
+    expect(js.every((j) => j.verdict === "mistrial-env" && j.notes[0] === "shift ended")).toBe(true);
+    expect(Object.values(state.results).every((r) => r.fixes.length === 0 && r.prs.length === 0)).toBe(true);
+  }, 30_000);
+});
+
 describe("runNight on stubs", () => {
   it("runs every step once, writes the docket and logs JSON lines", async () => {
     const e = env();

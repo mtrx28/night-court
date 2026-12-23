@@ -25,6 +25,28 @@ export interface TirionRequest {
   role: TirionRole;
   /** Tirion session mode; defaults by role: build for the Defense, read-only ask for the Prosecutor and Assessor. */
   mode?: "ask" | "plan" | "build";
+  /** What the call is for when it is not the role's main job; the intent gate runs as role prosecutor. */
+  purpose?: "intent";
+}
+
+/** Hard wall-clock limit per call, enforced by our own timer killing the whole process tree. */
+export const HARD_TIMEOUT_SEC: Record<TirionRole | "intent", number> = {
+  prosecutor: 240,
+  assessor: 240,
+  intent: 240,
+  defense: 900,
+};
+
+/** Tirion's own --timeout stays this far under the hard limit, so it can still write its result JSON. */
+export const TIRION_TIMEOUT_MARGIN_SEC = 15;
+
+export function hardTimeoutSec(req: Pick<TirionRequest, "role" | "purpose">): number {
+  return HARD_TIMEOUT_SEC[req.purpose ?? req.role];
+}
+
+/** Tirion's own --timeout: the requested one, capped under the hard limit. */
+export function tirionTimeoutSec(req: Pick<TirionRequest, "role" | "purpose" | "timeoutSec">): number {
+  return Math.max(1, Math.min(req.timeoutSec, hardTimeoutSec(req) - TIRION_TIMEOUT_MARGIN_SEC));
 }
 
 const ROLE_ENV: Record<TirionRole, string> = {
@@ -123,26 +145,30 @@ export async function runTirion(
     sleep?: (ms: number) => Promise<void>;
     backoffMs?: number[];
     promptDir?: string;
+    /** Test hook: overrides the per-role hard limit (HARD_TIMEOUT_SEC) for every attempt. */
+    hardTimeoutMs?: number;
   } = {},
 ): Promise<TirionResult> {
   const run = deps.exec ?? realExec;
   const sleep = deps.sleep ?? realSleep;
   const backoff = deps.backoffMs ?? RETRY_BACKOFF_MS;
   const model = req.model ?? modelForRole(req.role, deps.env);
+  const hardMs = deps.hardTimeoutMs ?? hardTimeoutSec(req) * 1000;
   // The prompt never rides on the command line (Windows ENAMETOOLONG): tirion expands `--prompt @<file>`.
   const promptDir = deps.promptDir ?? path.resolve("workspace", ".prompts");
   mkdirSync(promptDir, { recursive: true });
   const promptFile = path.join(promptDir, `p-${process.pid}-${randomUUID()}.md`);
   writeFileSync(promptFile, req.prompt, "utf8");
   try {
-    return await runWithArgs(buildTirionArgs({ ...req, prompt: `@${promptFile}` }, model));
+    return await runWithArgs(buildTirionArgs({ ...req, prompt: `@${promptFile}`, timeoutSec: tirionTimeoutSec(req) }, model));
   } finally {
     rmSync(promptFile, { force: true });
   }
 
   async function runWithArgs(args: string[]): Promise<TirionResult> {
   for (let attempt = 1; ; attempt++) {
-    const r = await run(deps.bin ?? "tirion", args, { cwd: req.cwd, timeoutMs: (req.timeoutSec + 30) * 1000 });
+    // Every attempt, retries included, is bounded by the hard limit; exec kills the whole tree on expiry.
+    const r = await run(deps.bin ?? "tirion", args, { cwd: req.cwd, timeoutMs: hardMs });
     if (r.timedOut) {
       return { ok: false, text: "", json: undefined, costUsd: 0, sessionId: undefined, exitCode: r.code, reason: "timeout", attempts: attempt };
     }

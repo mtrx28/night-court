@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exec, taskkillPath } from "./exec.ts";
+import { exec, runWithAbort, STDIO_GRACE_MS, taskkillPath, type ExecResult } from "./exec.ts";
 
 describe("taskkillPath", () => {
   it("is an absolute System32 path, never a bare PATH lookup", () => {
@@ -37,4 +37,55 @@ describe("exec (real child process)", () => {
     expect(r.code).toBeNull();
     expect(r.stderr).toContain("spawn error");
   });
+});
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function stillAlive(pids: number[], ms = 5000): Promise<number[]> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (!pids.some(alive)) return [];
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return pids.filter(alive);
+}
+
+// A child that never exits and spawns a grandchild sharing its stdio pipes (the 2026-12-22 hang).
+const TREE = [
+  "const { spawn } = require('node:child_process');",
+  "const g = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'inherit' });",
+  "console.log(JSON.stringify({ child: process.pid, grandchild: g.pid }));",
+  "setInterval(()=>{},1000);",
+].join(" ");
+
+function pidsOf(r: ExecResult): number[] {
+  const p = JSON.parse(r.stdout.trim().split("\n")[0]!) as { child: number; grandchild: number };
+  return [p.child, p.grandchild];
+}
+
+describe("exec hard timeout (real process tree)", () => {
+  it("kills a never-exiting child and its grandchild, and returns despite the inherited pipes", async () => {
+    const started = Date.now();
+    const r = await exec(node, ["-e", TREE], { cwd: ".", timeoutMs: 3000 });
+    expect(r.timedOut).toBe(true);
+    expect(Date.now() - started).toBeLessThan(3000 + STDIO_GRACE_MS + 5000);
+    expect(await stillAlive(pidsOf(r))).toEqual([]);
+  }, 30_000);
+
+  it("kills running trees when the scope is aborted and refuses to start new ones", async () => {
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 3000);
+    const r = await runWithAbort(ac.signal, () => exec(node, ["-e", TREE], { cwd: ".", timeoutMs: 120_000 }));
+    expect(r.timedOut).toBe(true);
+    expect(await stillAlive(pidsOf(r))).toEqual([]);
+    const later = await runWithAbort(ac.signal, () => exec(node, ["-e", "1"], { cwd: ".", timeoutMs: 5000 }));
+    expect(later).toMatchObject({ code: null, timedOut: true, stderr: "aborted: not started" });
+  }, 30_000);
 });

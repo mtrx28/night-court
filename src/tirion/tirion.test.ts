@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ExecFn } from "../sandbox/exec.ts";
-import { buildTirionArgs, modelForRole, parseTirionOutput, runTirion } from "./tirion.ts";
+import { exec as realExec, type ExecFn } from "../sandbox/exec.ts";
+import { buildTirionArgs, hardTimeoutSec, modelForRole, parseTirionOutput, runTirion, tirionTimeoutSec } from "./tirion.ts";
 
 // Recorded shape from docs/DECISIONS.md (headless Tirion, 2026-12-21).
 const recorded = JSON.stringify({
@@ -145,4 +145,74 @@ describe("runTirion", () => {
     expect(r.ok).toBe(false);
     expect(calls).toBe(1);
   });
+});
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function stillAlive(pids: number[], ms = 5000): Promise<number[]> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (!pids.some(alive)) return [];
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return pids.filter(alive);
+}
+
+describe("runTirion hard timeout", () => {
+  const req = { prompt: "p", cwd: ".", timeoutSec: 300, role: "prosecutor" as const };
+  it("has per-role hard limits and keeps tirion's own --timeout under them", () => {
+    expect(hardTimeoutSec({ role: "prosecutor" })).toBe(240);
+    expect(hardTimeoutSec({ role: "assessor" })).toBe(240);
+    expect(hardTimeoutSec({ role: "prosecutor", purpose: "intent" })).toBe(240);
+    expect(hardTimeoutSec({ role: "defense" })).toBe(900);
+    expect(tirionTimeoutSec({ role: "prosecutor", timeoutSec: 300 })).toBe(225);
+    expect(tirionTimeoutSec({ role: "defense", timeoutSec: 900 })).toBe(885);
+    expect(tirionTimeoutSec({ role: "defense", timeoutSec: 60 })).toBe(60);
+  });
+  it("bounds every attempt, retries included, by the hard limit and passes the capped --timeout", async () => {
+    const limits: number[] = [];
+    let args: string[] = [];
+    const exec: ExecFn = (_c, a, o) => {
+      limits.push(o.timeoutMs);
+      args = a;
+      return Promise.resolve({ code: 75, stdout: "", stderr: "", timedOut: false });
+    };
+    await runTirion(req, { exec, env: {}, sleep: () => Promise.resolve() });
+    expect(limits).toEqual([240_000, 240_000, 240_000, 240_000]);
+    expect(args[args.indexOf("--timeout") + 1]).toBe("225");
+    limits.length = 0;
+    await runTirion({ ...req, role: "defense", timeoutSec: 900 }, { exec, env: {}, backoffMs: [], sleep: () => Promise.resolve() });
+    expect(limits).toEqual([900_000]);
+  });
+  it("kills a hung tirion and its grandchild and returns ok:false, reason timeout", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "nc-hang-"));
+    const pidFile = path.join(dir, "pids.json");
+    const script = path.join(dir, "fake-tirion.cjs");
+    writeFileSync(
+      script,
+      [
+        "const { spawn } = require('node:child_process');",
+        "const fs = require('node:fs');",
+        "const g = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'inherit' });",
+        `fs.writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify({ child: process.pid, grandchild: g.pid }));`,
+        "setInterval(()=>{},1000);",
+      ].join("\n"),
+    );
+    const run: ExecFn = (_c, args, o) => realExec(process.execPath, [script, ...args], o);
+    try {
+      const r = await runTirion(req, { exec: run, env: {}, promptDir: dir, hardTimeoutMs: 3000, sleep: () => Promise.resolve() });
+      expect(r).toMatchObject({ ok: false, reason: "timeout", attempts: 1 });
+      const p = JSON.parse(readFileSync(pidFile, "utf8")) as { child: number; grandchild: number };
+      expect(await stillAlive([p.child, p.grandchild])).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
